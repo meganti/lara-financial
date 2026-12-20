@@ -1,0 +1,13 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: lara
+      POSTGRES_DB: lara
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina uma senha local para a base de teste}
+    ports:
+      - "127.0.0.1:55434:5432"
+    volumes:
+      - database:/var/lib/postgresql/data
+volumes:
+  database:
