@@ -1,0 +1,13 @@
+# Operação da instância de referência
+
+Estas notas descrevem o ambiente original. Para uma nova instalação, comece pelo [guia de instalação](Instalacao.md).
+
+- As migrações remotas ficam em supabase/migrations. Identificadores pessoais de conexão são cadastrados diretamente no banco. A função access-check é publicada com JWT obrigatório e todos os arquivos da pasta homônima.
+- O banco mantém versões por titular em lara.book. A edição envia a versão conhecida e rejeita colisões. Restaurar cria outra versão. O histórico consome espaço proporcional ao volume do livro. O limite por versão é 4 MB e a interface limita as gravações a 3,5 MB. Antes de carga histórica extensa, migrar a gravação para registros incrementais.
+- O extrato usa a data da fonte e centavos. A primeira abertura usa saldo consultado menos lançamentos efetivados do mês. É uma estimativa até confronto independente. Contas e patrimônio permanecem separados por moeda. Não converter valores com câmbio presumido.
+- A classificação inicial usa regras e um mapa de termos genéricos gerado pela OpenAI. Consultas simples são locais. Para interpretar outras perguntas, o botão de IA envia o texto digitado à OpenAI. As consultas e contas são calculadas no servidor. Cada requisição reserva cinco centavos de dólar no mês UTC, inclusive falhas. O sistema não reutiliza a diferença entre reserva e gasto real.
+- O timer lara-finance.timer invoca ops/finance.sh às 08h, 09h e 20h em Porto Alegre. Verifique systemctl list-timers lara-finance.timer e journalctl -u lara-finance.service. A execução parcial precisa ser investigada mesmo se outras contas estiverem atualizadas. O cron lara-watchdog no Supabase verifica atraso por instituição e registra falhas e recuperações. A fila de notificações é entregue pela ponte do n8n conforme a configuração privada do provedor dax.
+- Para pausar, use systemctl disable --now lara-finance.timer e aguarde o término do ciclo em andamento. Para suspender o monitor, use cron.unschedule com o nome lara-watchdog. Preserve versões, incidentes e recibos. Confira o destino em `ops/lara.caddy` e identifique o contêiner ativo com `docker ps` antes de pausar o serviço. Não altere outros serviços nem o Caddy.
+- A leitura do ChatGPT depende de duas configurações independentes, LARA_MCP_ENABLED e lara.integrations.enabled. O cliente oficial tem identificador fixado em LARA_MCP_CLIENT_ID, retorno exato em LARA_MCP_REDIRECT e consentimento do titular por escopo. O código dura um minuto e o token dura 15 minutos. O titular pode revogar todas as sessões na configuração. Não há ferramenta de escrita.
+
+Consulte o [plano de fases](Fases.md) e o [relatório de homologação](Homologacao.md).

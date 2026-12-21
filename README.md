@@ -1,30 +1,88 @@
-# Lara
+# Lara · Finanças pessoais
 
-Aplicação pessoal em português do Brasil. A versão privada usa PostgreSQL e Vault no Supabase, autenticação Google e consultas bancárias em leitura. O domínio https://lara.meganti.com.br oferece acesso autenticado com Google para um único titular. Não há integração com planilhas ou execução de pagamentos.
+A Lara mostra quando uma conta pode ficar negativa, organiza pagamentos recorrentes e reúne extratos, compras de cartão e investimentos. A interface é em português do Brasil. A Lara não movimenta dinheiro nem precisa de planilhas.
 
-## Ambiente local
+| Quero… | Por onde começar |
+| --- | --- |
+| Experimentar a interface | [Demonstração local](#demonstração-local) com dados fictícios, sem credenciais |
+| Organizar minhas finanças | [Instalação privada](docs/Instalacao.md) com Google, Supabase e contas manuais ou OFX |
+| Conectar provedores e publicar em outro domínio | [Integrações e hospedagem](docs/Instalacao.md#integrações-opcionais) |
+| Manter o ambiente original | [Operação](docs/Operacao.md) e [homologação](docs/Homologacao.md) |
 
-Use Node.js 24 ou superior. Em clone novo, execute os comandos abaixo.
+Cada instalação privada atende **um único titular**. O acesso ao repositório permite copiar o código. Cada pessoa deve usar seu próprio banco de dados e suas próprias credenciais. Os scripts em `ops/` apontam para a infraestrutura original. Não os execute para experimentar a Lara.
+
+## Demonstração local
+
+Instale [Git](https://git-scm.com/downloads) e [Node.js](https://nodejs.org/) com npm. Recomenda-se Node.js 24. Se o repositório estiver privado, entre no GitHub com uma conta que tenha acesso e aceite o convite antes de clonar.
 
 ```sh
+git clone https://github.com/meganti/lara-financial.git
+cd lara-financial
 npm ci
+```
+
+Se baixou o ZIP, extraia o arquivo, abra o terminal na pasta que contém `package.json` e execute apenas `npm ci`.
+
+**macOS ou Linux**
+
+```sh
+LARA_DEMO=true npm run dev
+```
+
+**Windows PowerShell**
+
+```powershell
+$env:LARA_DEMO = "true"
+npm run dev
+```
+
+Abra [http://127.0.0.1:3000](http://127.0.0.1:3000). A Home deve mostrar **Simulação** e contas de exemplo. Se a porta estiver ocupada, acrescente `-- --port 3297` ao comando de inicialização e use o novo número no endereço.
+
+A demonstração salva as alterações no navegador, por endereço e porta. Use apenas dados fictícios. Em **Configuração → Restaurar demonstração**, você pode descartar as alterações locais. Para parar, pressione Ctrl+C. No PowerShell, execute `Remove-Item Env:LARA_DEMO` antes de iniciar uma instância privada na mesma janela.
+
+## Primeiro uso
+
+1. **Home** — Confira a conta principal e a previsão de 30 dias. A linha vermelha indica saldo negativo. O alerta informa o primeiro dia negativo e o menor saldo do período. Use **Simular sem receitas** para testar atrasos nos recebimentos. A simulação não altera lançamentos.
+2. **Fluxo de caixa → Lançamento** — Experimente cadastrar “Internet”, valor `-120,00`, data futura, categoria **Casa**, situação **Manual**, frequência **Mensal** e 3 ocorrências. Salve. Para uma entrada, use um valor positivo.
+3. **Recorrências** — Confira os três vencimentos. Uma série tem quantidade definida. A opção **A cada 14 dias** conta intervalos de duas semanas. Para vencimentos fixos nos dias 5 e 20, crie duas séries mensais.
+4. **Fluxo de caixa** — Escolha uma conta, avance os meses pelas setas e filtre por categoria, nome ou valor. Clique no lançamento para editar. **Marcar todas** e **Desmarcar todas** ajustam o filtro de categorias.
+5. **Conciliação** — Confira movimentos em revisão antes de confirmar. Se importar o extrato de uma despesa já prevista, confira a correspondência para evitar uma segunda baixa.
+6. **Custos e Patrimônio** — Revise gastos por categoria e compare saldos por moeda. Na instalação privada, confira compras, faturas e posições de investimento. O pagamento de uma fatura não deve repetir o consumo já registrado nas compras.
+
+| Situação | Quando usar |
+| --- | --- |
+| Manual | Você precisa fazer o pagamento. Ele aparece nos lembretes da Home. |
+| Automático | A cobrança ocorre por débito automático. |
+| Agendado | O pagamento já foi programado no banco. |
+| Previsto | Existe uma estimativa, como uma receita futura. |
+| Efetivado | O dinheiro já entrou ou saiu da conta. |
+
+A demonstração não conecta bancos, Google, WhatsApp ou OpenAI. A instalação privada começa vazia. Veja como [criar a primeira conta e conferir o saldo](docs/Instalacao.md#primeira-conta).
+
+## Desenvolvimento e testes
+
+Na raiz do projeto, execute cada comando e confira o resultado antes de prosseguir.
+
+```sh
 npm run check
 npm test
 npm run build
 ```
 
-Para demonstração isolada com dados fictícios, use LARA_DEMO=true npm run dev. A demonstração usa localStorage e somente em loopback. Nunca habilite esse modo para acesso externo ou use dados reais nele. Os scripts db:migrate, worker e compose.yaml servem apenas para simulação em banco descartável. O teste tests/browser.mjs requer demonstração na porta 3187 em um perfil vazio.
+O teste visual opcional requer Google Chrome e uma demonstração isolada na porta 3187. Inicie com `LARA_DEMO=true npm run dev -- --port 3187` ou defina a variável conforme o exemplo do PowerShell. Em outro terminal, na mesma pasta, execute os comandos abaixo.
 
-Para a aplicação privada, use LARA_DEMO=false e as variáveis do .env.example. A opção LARA_LOCAL_TICKET_HELPER existe apenas para 127.0.0.1 na porta 3187. Ela executa o auxiliar local cadastrado, com um digest de uso único, para autenticar cada chamada. O serviço da VPS usa certificado e credencial restrita do perfil de login. O cookie HttpOnly é verificado no Supabase para cada operação. Tokens dos provedores não entram no navegador. A autorização Google para leitura é independente do login.
+```sh
+node -e "require('node:fs').mkdirSync('.local',{recursive:true})"
+node tests/browser.mjs
+```
 
-## Operação privada
+O teste usa exemplos fictícios e grava capturas em `.local/`. Confira se aparecem `1400 ok` e `390 ok`. Nunca aponte esse teste para uma sessão com dados reais.
 
-- As migrações remotas ficam em supabase/migrations. Identificadores pessoais de conexão são cadastrados diretamente no banco. A função access-check é publicada com JWT obrigatório e todos os arquivos da pasta homônima.
-- O banco mantém versões por titular em lara.book. A edição envia a versão conhecida e rejeita colisões. Restaurar cria outra versão. O histórico consome espaço proporcional ao volume do livro. O limite por versão é 4 MB e a interface limita as gravações a 3,5 MB. Antes de carga histórica extensa, migrar a gravação para registros incrementais.
-- O extrato usa a data da fonte e centavos. A primeira abertura usa saldo consultado menos lançamentos efetivados do mês. É uma estimativa até confronto independente. Contas e patrimônio permanecem separados por moeda. Não converter valores com câmbio presumido.
-- A classificação inicial usa regras e um mapa de termos genéricos gerado pela OpenAI. O botão de IA manda somente a pergunta para interpretar a intenção. As consultas e contas são calculadas no servidor. Cada requisição reserva cinco centavos de dólar no mês UTC, inclusive falhas. O sistema não reutiliza a diferença entre reserva e gasto real.
-- O timer lara-finance.timer invoca ops/finance.sh às 08h, 09h e 20h em Porto Alegre. Verifique systemctl list-timers lara-finance.timer e journalctl -u lara-finance.service. A execução parcial precisa ser investigada mesmo se outras contas estiverem atualizadas. O cron lara-watchdog no Supabase verifica atraso por instituição e registra falhas e recuperações. A fila de notificações é entregue pela ponte do n8n conforme a configuração privada do provedor dax.
-- Para pausar, use systemctl disable --now lara-finance.timer e aguarde o término do ciclo em andamento. Para suspender o monitor, use cron.unschedule com o nome lara-watchdog. Preserve versões, incidentes e recibos. Suspenda o contêiner com docker stop lara-web. Não altere outros serviços nem o Caddy.
-- A leitura do ChatGPT depende de duas configurações independentes, LARA_MCP_ENABLED e lara.integrations.enabled. O cliente oficial tem identificador fixado em LARA_MCP_CLIENT_ID, retorno exato em LARA_MCP_REDIRECT e consentimento do titular por escopo. O código dura um minuto e o token dura 15 minutos. O titular pode revogar todas as sessões na configuração. Não há ferramenta de escrita.
+**Problemas comuns**
 
-Consulte o [plano de fases](docs/Fases.md) e o [relatório de homologação](docs/Homologacao.md).
+- **GitHub retorna 404** — Confira a conta autenticada, o convite e a URL do repositório.
+- **Apareceu o login Google em vez da demonstração** — Pare o servidor, confira `LARA_DEMO=true` e use o endereço local indicado no terminal.
+- **Os exemplos voltaram ao início** — Confira se o navegador, o perfil, o host e a porta são os mesmos. Limpar os dados do site apaga a simulação.
+- **Falha na instalação** — Confira `node --version` e `npm --version`. Execute `npm ci` na pasta do arquivo `package-lock.json`.
+
+O banco descartável de `compose.yaml`, `npm run db:migrate` e `npm run worker` serve a uma simulação separada. A instalação privada usa exclusivamente as migrações de [supabase/migrations](supabase/migrations).
