@@ -81,11 +81,20 @@ export async function ask(sql: any, owner: string, q: string) {
   const [row] =
     await sql`select payload from lara.book where owner_id=${owner} order by revision desc limit 1`;
   if (!row) throw Error();
+  const prompt = q.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().trim().replace(/[?!.]+$/, "").replace(/\s+/g, " ");
+  const local = [
+    /^(saldo( atual)?|qual (e )?(o )?(meu )?saldo( atual)?)$/,
+    /^(projecao( de saldo)?|previsao de saldo|quando minha conta (pode |vai )?ficar negativa|quando fico no negativo)$/,
+    /^(custos|gastos|despesas)( do mes| deste mes| por categoria)?$/,
+    /^(pendencias|pagamentos manuais|o que tenho (que|para) pagar)$/,
+  ].findIndex((pattern) => pattern.test(prompt));
+  if (local >= 0) return { answer: summary(row.payload, intents[local]) };
   const allowed = await reserve(sql);
   if (!allowed)
     return {
       answer:
-        "Limite mensal reservado. Consultas locais continuam disponíveis.",
+        "Limite mensal reservado. Digite saldo, projeção, custos ou pendências para consultar sem IA.",
     };
   const result = await completion(
     sql,

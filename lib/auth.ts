@@ -50,7 +50,7 @@ export function authParams(client_id: string, connect: boolean) {
   }
   return { params, cookieValue: [state, nonce, verifier].join(".") };
 }
-export async function begin(connect = false) {
+export async function begin(connect = false, consentQuery = "") {
   try {
     const { client_id } = await broker({ action: "client" });
     if (!client_id) throw Error();
@@ -60,6 +60,15 @@ export async function begin(connect = false) {
       "https://accounts.google.com/o/oauth2/v2/auth?" + params,
     );
     res.cookies.set(cookie, cookieValue, { ...opts, maxAge: 900 });
+    if (!connect) {
+      res.cookies.delete("lara_resume");
+      if (consentQuery && consentQuery.length <= 2400)
+        res.cookies.set(
+          "lara_resume",
+          Buffer.from(consentQuery).toString("base64url"),
+          { ...opts, maxAge: 600 },
+        );
+    }
     return res;
   } catch {
     return new Response("Autenticação indisponível.", { status: 503 });
@@ -87,7 +96,14 @@ export async function finish(req: NextRequest, connect = false) {
       verifier,
     });
     if (!session) throw Error();
-    const res = NextResponse.redirect(base);
+    const resume = !connect && req.cookies.get("lara_resume")?.value;
+    const target = new URL(base);
+    if (resume) {
+      target.pathname = "/oauth/authorize";
+      target.search = Buffer.from(resume, "base64url").toString("utf8");
+    }
+    const res = NextResponse.redirect(target);
+    if (resume) res.cookies.delete("lara_resume");
     res.cookies.delete(cookie);
     res.cookies.set("lara_session", session, { ...opts, maxAge: 28800 });
     return res;

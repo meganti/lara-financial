@@ -272,6 +272,8 @@ export type Asset = {
   currency: string;
 };
 export type Purchase = Movement & {
+  installment?: { number: number; total: number };
+  forecast?: string;
   manualCategory?: boolean;
   pending?: boolean;
   card: string;
@@ -494,7 +496,35 @@ export function connect(s: State, b: Stage, today: string) {
     : posted;
 }
 
+export function billLabel(s: State, key: string, c: CardInfo) {
+  if (c.amount == null || !c.due) return "Sem fatura fechada";
+  if (c.amount === 0) return "Sem valor a pagar";
+  if (c.amount < 0) return "Saldo credor";
+  const links = s.entries.filter(
+    (e) =>
+      e.status === "Efetivado" &&
+      e.settlement?.startsWith(key + ":") &&
+      e.date === c.due &&
+      e.category === "Fatura" &&
+      e.value === -c.amount! &&
+      s.purchases?.some(
+        (p) =>
+          p.id === e.settlement &&
+          p.category === "Fatura" &&
+          p.currency === "BRL" &&
+          p.value === e.value &&
+          p.date === e.date,
+      ),
+  );
+  if (links.length === 1) return "Pagamento conciliado no vencimento";
+  if (links.length > 1) return "Conferir pagamentos em duplicidade";
+  if (c.status === "PAID") return "Pagamento identificado pela integração";
+  if (c.status === "OPEN") return "Em aberto na integração";
+  return "Pagamento sem confirmação";
+}
 export type CardInfo = {
+  status?: string;
+  open?: { amount: number; due?: string; estimated: boolean };
   card: string;
   due?: string;
   amount?: number;
@@ -550,7 +580,7 @@ export function portfolio(
     from?: string;
     until?: string;
     card?: string;
-    bill?: { amount: number; due: string };
+    bill?: Omit<CardInfo, "card" | "checked">;
   },
   checked: string,
 ): State {

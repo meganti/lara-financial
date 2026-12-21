@@ -1,27 +1,37 @@
 import { NextRequest } from "next/server";
 import { origin, authorize, random, hash } from "../../../lib/mcp";
 import { broker } from "../../../lib/broker";
-import { session } from "../../../lib/auth";
+import { begin, session } from "../../../lib/auth";
 export async function GET(req: NextRequest) {
   try {
     const { scope } = authorize(req.nextUrl.searchParams);
     if (!(await session(req.cookies.get("lara_session")?.value)))
-      return new Response(
-        "Entre na Lara em outra aba e recarregue esta página.",
-        { status: 401 },
-      );
+      return begin(false, req.nextUrl.searchParams.toString());
+    const names: Record<string, string> = {
+      saldo: "Saldo da conta principal",
+      projecao: "Projeção de 30 dias",
+      custos: "Custos do mês por categoria",
+    };
     return new Response(
-      `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Lara</title><h1>Autorizar o ChatGPT?</h1><p>Permitir consulta de ${scope.split(" ").join(", ")} por 15 minutos. O ChatGPT receberá os valores da consulta.</p><form method="post"><button name="approval" value="yes">Permitir leitura</button><button name="approval" value="no">Cancelar</button></form></html>`,
+      `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lara · Autorizar leitura</title><style>body{font:17px/1.55 system-ui;color:#182d2b;max-width:30rem;padding:2rem;margin:6vh auto}h1{font-size:1.6rem}strong{font-size:2rem;color:#006b54}button{font:inherit;padding:.7rem 1rem;border:0;border-radius:.7rem;cursor:pointer;background:#006b54;color:white}button+button{background:#f6f8f7;color:#182d2b;margin-left:.5rem}</style><strong>lara.</strong><h1>Autorizar o ChatGPT?</h1><p>Durante 15 minutos, o ChatGPT poderá consultar os seguintes dados financeiros e receber seus valores.</p><ul>${scope
+        .split(" ")
+        .map((x) => "<li>" + names[x] + "</li>")
+        .join(
+          "",
+        )}</ul><p>O acesso é somente para leitura. Você pode revogá-lo em Configuração.</p><form method="post"><button name="approval" value="yes">Permitir leitura</button><button name="approval" value="no">Cancelar</button></form></html>`,
       {
         headers: {
           "Content-Type": "text/html; charset=utf-8",
           "Content-Security-Policy":
-            "default-src 'none'; form-action 'self' https://chatgpt.com; frame-ancestors 'none'",
+            "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://chatgpt.com; frame-ancestors 'none'",
         },
       },
     );
   } catch {
-    return new Response(null, { status: 400 });
+    return new Response(
+      "Solicitação inválida. Abra o plugin Lara no ChatGPT para iniciar outra conexão.",
+      { status: 400 },
+    );
   }
 }
 export async function POST(req: NextRequest) {

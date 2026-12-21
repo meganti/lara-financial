@@ -10,7 +10,7 @@ import {
   type Entry,
 } from "../lib/domain";
 import { valid } from "../supabase/functions/access-check/book";
-import { summary } from "../supabase/functions/access-check/assistant";
+import { summary, ask } from "../supabase/functions/access-check/assistant";
 import { notices } from "../supabase/functions/access-check/routine";
 import { authorize, challenge } from "../lib/mcp";
 import { POST } from "../app/mcp/route";
@@ -294,6 +294,34 @@ test("consentimento MCP exige o cliente, o escopo e um código único com revoga
     await assert.rejects(grants(sql, "one", { ...d, action: "exchange" }));
     await assert.rejects(
       grants(sql, "one", { ...d, action: "mcp", tool: "custos" }),
+    );
+    await db.exec(
+      "create table lara.book(owner_id text,revision int,payload jsonb);create table lara.audit_log(owner_id text,actor text,event text)",
+    );
+    await db.query("insert into lara.book values('one',1,$1::jsonb)", [
+      JSON.stringify(s),
+    ]);
+    const all = {
+      ...d,
+      scope: "saldo projecao custos",
+      code: "3".repeat(64),
+      token: "4".repeat(64),
+    };
+    await grants(sql, "one", { ...all, action: "consent" });
+    await grants(sql, "one", { ...all, action: "exchange" });
+    for (const tool of all.scope.split(" ")) {
+      const r = await grants(sql, "one", { ...all, action: "mcp", tool });
+      assert.equal(r.answer, summary(s, tool));
+    }
+    assert.equal(
+      (await db.query("select event from lara.audit_log")).rows.length,
+      3,
+    );
+    await db.exec(
+      "update lara.mcp_grants set token_until=now()-interval '1 minute'",
+    );
+    await assert.rejects(
+      grants(sql, "one", { ...all, action: "mcp", tool: "saldo" }),
     );
     await grants(sql, "one", { action: "revoke" });
     await assert.rejects(grants(sql, "one", { ...d, action: "mcp" }));
@@ -711,4 +739,155 @@ test("pagamento dividido ou agrupado preserva extrato, evita duplicidade e exige
     run(e, first, { ...second, account: "different" }).entries.length,
     3,
   );
+});
+
+test("catálogo MCP não precisa de conta e todas as consultas exigem OAuth", async () => {
+  const env = { ...process.env };
+  try {
+    Object.assign(process.env, {
+      LARA_MCP_ENABLED: "true",
+      APP_BASE_URL: "https://lara.meganti.com.br",
+    });
+    const invoke = (method: string, params: object = {}) =>
+      POST(
+        new Request("https://lara.meganti.com.br/mcp", {
+          method: "POST",
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        }),
+      );
+    const list = (await (await invoke("tools/list")).json()).result.tools;
+    assert.deepEqual(
+      list.map((t: { name: string }) => t.name),
+      ["saldo", "projecao", "custos"],
+    );
+    for (const { name, _meta } of list) {
+      assert.deepEqual(_meta.securitySchemes, [
+        { type: "oauth2", scopes: [name] },
+      ]);
+      const r = await invoke("tools/call", { name, arguments: {} });
+      assert.equal(r.status, 401);
+      assert.match(r.headers.get("www-authenticate")!, new RegExp(name));
+      assert.equal(await r.text(), "");
+    }
+    assert.equal(
+      (await (await invoke("tools/call", { name: "pagar" })).json()).error.code,
+      -32602,
+    );
+    assert.equal((await invoke("notifications/initialized")).status, 202);
+  } finally {
+    process.env = env;
+  }
+});
+import {
+  attachProofs,
+  extractProof,
+} from "../supabase/functions/access-check/proofs";
+test("extrai valor e data únicos, rejeita ambiguidade e datas inválidas", () => {
+  const text =
+    "Seu reembolso no valor de R$&nbsp;120,32 será liberado para pagamento em 01/02/2027";
+  assert.deepEqual(extractProof("refund", text), {
+    amount: 12032,
+    day: "2027-02-01",
+  });
+  assert.equal(extractProof("refund", text + " R$ 90,00"), null);
+  assert.equal(extractProof("condo", "31/02/2027 R$ 30,00"), null);
+  assert.equal(extractProof("refund", "01/02/2027 R$ 30,00"), null);
+});
+test("aviso só vincula beneficiário, valor e data únicos sem substituir decisão pessoal", () => {
+  const x = {
+    ...e,
+    status: "Efetivado" as const,
+    ref: "test",
+    account: "Itaú · demo",
+    category: "A identificar",
+    value: 12300,
+    original: { ...m, name: "Entrada AMIL Assistência Médica", value: 12300 },
+  };
+  const proof = {
+    kind: "refund" as const,
+    day: x.date,
+    amount: x.value,
+    reference: "example",
+  };
+  const run = (rows: Entry[]) =>
+    attachProofs({ ...s, entries: rows }, [proof]).entries;
+  assert.equal(run([x])[0].category, "Reembolso de saúde");
+  assert.equal(run([x, { ...x, id: "other" }])[0].category, "A identificar");
+  assert.equal(
+    run([{ ...x, manualCategory: true }])[0].category,
+    "A identificar",
+  );
+  assert.equal(
+    run([{ ...x, original: { ...x.original, name: "Outro" } }])[0].category,
+    "A identificar",
+  );
+});
+import {
+  billDetails,
+  cardDetails,
+} from "../supabase/functions/access-check/providers";
+import { billLabel } from "../lib/domain";
+test("fatura fechada, parcial e parcelas usam fontes distintas", () => {
+  const info = billDetails(
+    {
+      totalAmount: "125.32",
+      dueDate: today,
+      payment_status: "PAST_DUE_UNCONFIRMED",
+    },
+    {
+      available: true,
+      total_amount: "78.01",
+      method: "calendar_month_fallback",
+    },
+  )!;
+  assert.equal(info.amount, 12532);
+  assert.equal(info.open?.amount, 7801);
+  assert.equal(info.open?.estimated, true);
+  assert.deepEqual(
+    cardDetails({ installmentNumber: 4, totalInstallments: 3 }),
+    {},
+  );
+  assert.deepEqual(
+    cardDetails({ installmentNumber: 2, totalInstallments: 3 }),
+    { installment: { number: 2, total: 3 } },
+  );
+  const card = { ...info, checked: today, card: "card a" };
+  const r = {
+    ...e,
+    status: "Efetivado" as const,
+    category: "Fatura",
+    value: -12532,
+    settlement: "card:a:payment",
+  };
+  const purchase = {
+    ...m,
+    id: r.settlement,
+    category: r.category,
+    value: r.value,
+    currency: "BRL",
+    card: card.card,
+  };
+  const linked = { ...s, entries: [r], purchases: [purchase] };
+  assert.equal(
+    billLabel(linked, "card:a", card),
+    "Pagamento conciliado no vencimento",
+  );
+  assert.equal(billLabel(linked, "card:b", card), "Pagamento sem confirmação");
+  assert.equal(
+    billLabel({ ...linked, entries: [r, r] }, "card:a", card),
+    "Conferir pagamentos em duplicidade",
+  );
+});
+
+test("consultas locais funcionam sem reserva de IA ou chamada externa", async () => {
+  for (const [question, intent] of [
+    ["Qual é o meu saldo?", "saldo"],
+    ["Quando minha conta pode ficar negativa?", "projecao"],
+    ["Projeção", "projecao"],
+    ["Gastos do mês", "custos"],
+    ["Pendências", "pendencias"],
+  ]) {
+    const result = await ask(async () => [{ payload: s }], "teste", question);
+    assert.equal(result.answer, summary(s, intent));
+  }
 });

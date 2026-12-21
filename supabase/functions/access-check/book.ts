@@ -1,3 +1,4 @@
+import { attachProofs } from "./proofs.ts";
 import { enrich } from "./classify.ts";
 const label = (s: unknown) =>
   typeof s === "string" && s.trim().length > 0 && s.length <= 500;
@@ -100,8 +101,12 @@ export async function book(sql: any, owner: string, data: any) {
           await db`select source,received_at,digest from lara.evidence where owner_id=${owner} order by received_at desc limit 100`,
         staged:
           await db`select bank,account,checked_at,snapshot from lara.visible_accounts order by bank,account`,
-        services:
-          await db`select provider,status,last_success from lara.integrations union all select 'monitor',case when exists(select 1 from lara.incidents where resolved_at is null) then 'delayed' else 'verified' end,null::timestamptz order by provider`,
+        services: await db`select provider,case
+             when provider in ('dax','chatgpt_mcp') and not enabled then 'pending' when provider='chatgpt_mcp' and enabled then
+               case when exists(select 1 from lara.mcp_grants where owner_id=${owner} and revoked_at is null and token_until>now()) then 'connected'
+                    when exists(select 1 from lara.mcp_grants where owner_id=${owner} and token_until is not null) then 'expired'
+                    else 'awaiting_consent' end
+             else status end as status,last_success from lara.integrations union all select 'monitor',case when exists(select 1 from lara.incidents where resolved_at is null) then 'delayed' else 'verified' end,null::timestamptz order by provider`,
       };
     if (data.version !== version) return { conflict: true };
     let state = data.book;
@@ -136,7 +141,21 @@ export async function book(sql: any, owner: string, data: any) {
       )
     )
       throw Error();
-    if (data.action === "sync") state = await enrich(db, state);
+    if (data.action === "sync") {
+      state = await enrich(db, state);
+      const proofs =
+        await db`select reference,kind,day::text as day,amount from lara.incoming_proofs where owner_id=${owner} and amount is not null`;
+      state = attachProofs(state, proofs);
+      if (
+        !valid(
+          state,
+          new Intl.DateTimeFormat("sv-SE", {
+            timeZone: "America/Sao_Paulo",
+          }).format(new Date()),
+        )
+      )
+        throw Error();
+    }
     if (data.action === "save" && last) {
       const old = new Map<string, any>(
         last.payload.entries.map((e: any) => [e.id, e]),

@@ -4,7 +4,7 @@ create temporary table restore_counts (relation text, rows bigint, exact boolean
 do $$
 declare tab text; n bigint; ok boolean;
 begin
-  foreach tab in array array['book','personal_connections','verified_positions','personal_rules','excluded_accounts','rule_documents','currency_evidence','evidence','jobs','outbox','ai_budget','ai_reservations','audit_log'] loop
+  foreach tab in array array['book','personal_connections','verified_positions','personal_rules','excluded_accounts','rule_documents','currency_evidence','evidence','incoming_proofs','jobs','outbox','ai_budget','ai_reservations','audit_log'] loop
     execute format('create temporary table backup_%I on commit drop as select to_jsonb(t) as data from lara.%I t',tab,tab);
     execute format('create temporary table copy_%I (like lara.%I including constraints including indexes) on commit drop',tab,tab);
     execute format('insert into copy_%I select (jsonb_populate_record(null::lara.%I,data)).* from backup_%I',tab,tab,tab);

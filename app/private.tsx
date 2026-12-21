@@ -2,6 +2,7 @@
 import { useState } from "react";
 import {
   cents,
+  billLabel,
   connect,
   money,
   series,
@@ -298,8 +299,21 @@ export function Portfolio({ s, change, hidden, today }: Props) {
       </p>
       {Object.entries(s.cards || {}).map(([key, c]) => (
         <div key={key} className="listline">
-          <strong>{c.card}</strong>
+          <span>
+            <strong>{c.card}</strong>
+            <br />
+            <small>{billLabel(s, key, c)}</small>
+          </span>
           <span>{c.due?.split("-").reverse().join("/")}</span>
+          {c.open && (
+            <small>
+              Em formação{c.open.estimated ? " · estimativa" : ""} ·{" "}
+              {fmt(c.open.amount, "BRL")}
+              {c.open.due
+                ? " · " + c.open.due.split("-").reverse().join("/")
+                : ""}
+            </small>
+          )}
           <b>{c.amount != null ? fmt(c.amount, "BRL") : "Indisponível"}</b>
         </div>
       ))}

@@ -1,3 +1,4 @@
+import { discover } from "./proofs.ts";
 import { ask, train, matchPolicy } from "./assistant.ts";
 import { grants } from "./mcp.ts";
 import { sync, routine } from "./routine.ts";
@@ -237,13 +238,16 @@ Deno.serve(async (req) => {
             }),
           );
         }
+        if (action === "discover") return reply(200, await discover(sql));
         if (action === "routine") {
           const planned = await routine(sql);
           const docs = await archiveLinked(sql);
+          const inbox = await discover(sql);
           return reply(200, {
             ...planned,
             documents: docs,
-            incomplete: docs.failed > 0,
+            inbox,
+            incomplete: docs.failed > 0 || inbox.failed > 0,
           });
         }
         if (action === "onboard") {

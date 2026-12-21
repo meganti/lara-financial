@@ -48,6 +48,9 @@ const integrationNames: Record<string, string> = {
   monitor: "Monitor de sincronização",
 };
 const serviceState: Record<string, string> = {
+  awaiting_consent: "Aguardando autorização no ChatGPT",
+  connected: "Leitura autorizada",
+  expired: "Sessão encerrada · reconecte no ChatGPT",
   verified: "Verificado",
   partial: "Cobertura parcial",
   pending: "Aguardando ativação",
@@ -265,7 +268,21 @@ export default function Lara({
         <span>
           {short(p.date)} · {p.card}
         </span>
-        <strong>{p.name}</strong>
+        <strong>
+          {p.name}
+          {p.installment && (
+            <small>
+              {" "}
+              · Parcela {p.installment.number}/{p.installment.total}
+            </small>
+          )}
+          {p.forecast && p.pending && (
+            <small>
+              {" "}
+              · Previsão {p.forecast.split("-").reverse().join("/")}
+            </small>
+          )}
+        </strong>
         <span>{p.pending ? "Pendente" : "Efetivado"}</span>
         <select
           aria-label={"Categoria de " + p.name}
@@ -1290,8 +1307,11 @@ export default function Lara({
               </p>
             ))}
             <p>
-              Monitoramento em teste. Os avisos ficam retidos e o envio de
-              WhatsApp está desligado.
+              {services.some(
+                (x) => x.provider === "dax" && x.status === "verified",
+              )
+                ? "Alertas pelo WhatsApp da Dax. Os avisos omitem valores e favorecidos."
+                : "Alertas de WhatsApp indisponíveis."}
             </p>
             <a href="/connections/google">Renovar autorização Google</a>
             <button
@@ -1309,7 +1329,7 @@ export default function Lara({
               onClick={async () => {
                 try {
                   await request({ action: "revoke" });
-                  warn("Acessos do ChatGPT revogados.");
+                  window.location.reload();
                 } catch {
                   warn("Revogação não confirmada.");
                 }

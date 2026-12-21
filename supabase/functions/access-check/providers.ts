@@ -412,6 +412,40 @@ export async function evidence(
   await sql`insert into lara.evidence(owner_id,source,reference,digest,body) values(${owner},${source},${reference},${digest},${data}) on conflict do nothing`;
   return { ok: true };
 }
+export function cardDetails(meta: any) {
+  const number = Number(meta?.installmentNumber),
+    total = Number(meta?.totalInstallments);
+  const date = String(meta?.billForecastDate || "").slice(0, 10);
+  return {
+    ...(Number.isInteger(number) &&
+      Number.isInteger(total) &&
+      total > 1 &&
+      total <= 600 &&
+      number > 0 &&
+      number <= total && { installment: { number, total } }),
+    ...(/^\d{4}-\d\d-\d\d$/.test(date) && { forecast: date }),
+  };
+}
+export function billDetails(latest: any, current: any) {
+  if (!latest) return null;
+  const open =
+    current?.available === true &&
+    decimal(current.total_amount) &&
+    (!current.currency || current.currency === "BRL")
+      ? {
+          amount: minor(current.total_amount),
+          due: current.due_date?.slice(0, 10),
+          estimated:
+            current.method !== "cycle_dates" || current.confidence === "low",
+        }
+      : undefined;
+  return {
+    due: latest.dueDate.slice(0, 10),
+    amount: minor(latest.totalAmount),
+    status: latest.payment_status,
+    open,
+  };
+}
 async function products(
   sql: any,
   key: string,
@@ -527,6 +561,7 @@ async function products(
       const number = m.creditCardMetadata?.cardNumber;
       purchases.push({
         pending: m.status === "PENDING",
+        ...cardDetails(m.creditCardMetadata),
         id: "card:" + id + ":" + m.id,
         card: number ? card + " / " + String(number).slice(-4) : card,
         category: "A identificar",
@@ -564,12 +599,7 @@ async function products(
       until: today,
       purchases,
       card,
-      bill: latest
-        ? {
-            due: latest.dueDate.slice(0, 10),
-            amount: minor(latest.totalAmount),
-          }
-        : null,
+      bill: billDetails(latest, bills.open_bill),
     });
   }
   return coverage;
