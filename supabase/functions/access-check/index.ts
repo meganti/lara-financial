@@ -1,4 +1,4 @@
-import { ask, train } from "./assistant.ts";
+import { ask, train, matchPolicy } from "./assistant.ts";
 import { grants } from "./mcp.ts";
 import { sync, routine } from "./routine.ts";
 import { book } from "./book.ts";
@@ -192,11 +192,11 @@ Deno.serve(async (req) => {
       return reply(200, { configured: row.n === 3 });
     }
     if (request.service === "lara_ai") {
-      if (
-        req.headers.get("content-type") === "application/json" &&
-        (await req.json()).action === "taxonomy"
-      )
-        return reply(200, await train(sql));
+      if (req.headers.get("content-type") === "application/json") {
+        const { action } = await req.json();
+        if (action === "taxonomy") return reply(200, await train(sql));
+        if (action === "matches") return reply(200, await matchPolicy(sql));
+      }
       const [key] =
         await sql`select value from lara.ai_access where name='LARA_OPENAI_API_KEY'`;
       if (!key) return reply(503, { ok: false });
@@ -220,6 +220,23 @@ Deno.serve(async (req) => {
                 : null,
           });
         }
+        if (action === "classify") {
+          const [row] =
+            await sql`select owner_id,revision,payload from lara.book order by revision desc limit 1`;
+          if (!row) throw Error();
+          row.payload.log = [
+            "Classificação • regras pessoais e evidências",
+            ...row.payload.log,
+          ].slice(0, 100);
+          return reply(
+            200,
+            await book(sql, row.owner_id, {
+              action: "sync",
+              version: row.revision,
+              book: row.payload,
+            }),
+          );
+        }
         if (action === "routine") return reply(200, await routine(sql));
         if (action === "onboard") {
           const results = [];
@@ -228,7 +245,7 @@ Deno.serve(async (req) => {
           return reply(200, { results });
         }
         if (action === "syncItau") return reply(200, await sync(sql, "Itaú"));
-        if (/^refresh(Nubank|Wise|Mercado Pago)$/.test(action))
+        if (/^refresh(Nubank|Wise|Mercado Pago|XP Banking)$/.test(action))
           return reply(200, await sync(sql, action.slice(7)));
         if (/^stage(ITAU|NUBANK|WISE|XP|MERCADOPAGO)$/.test(action)) {
           const [result] = await coverage(sql, true, action.slice(5));

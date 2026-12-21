@@ -272,7 +272,9 @@ export default function Lara({
             change(
               {
                 purchases: state.purchases?.map((x) =>
-                  x.id === p.id ? { ...x, category: ev.target.value } : x,
+                  x.id === p.id
+                    ? { ...x, manualCategory: true, category: ev.target.value }
+                    : x,
                 ),
               },
               "Categoria • " + p.name,
@@ -300,6 +302,7 @@ export default function Lara({
             e.date.startsWith(month) &&
             e.status === "Efetivado" &&
             e.category === category &&
+            !e.excludedCost &&
             e.category !== "Fatura" &&
             e.category !== "Transferência" &&
             e.value < 0 &&
@@ -313,6 +316,7 @@ export default function Lara({
               (x) =>
                 x.date.startsWith(month) &&
                 !x.pending &&
+                !["Fatura", "Transferência"].includes(x.category) &&
                 x.category === category &&
                 x.currency === "BRL",
             )
@@ -358,6 +362,13 @@ export default function Lara({
         status,
         rule: count > 1 ? id : edit?.rule,
         review: val("category") === "A identificar",
+        manualCategory:
+          (!!edit && edit.category !== val("category")) || edit?.manualCategory,
+        evidence:
+          edit && edit.category !== val("category")
+            ? "Categoria confirmada manualmente"
+            : edit?.evidence,
+        excludedCost: edit?.category === val("category") && edit?.excludedCost,
       };
       const next = repeat(e, count, val("interval"));
       const all = state.entries.filter((a) => a.id !== id);
@@ -443,6 +454,36 @@ export default function Lara({
             defaultValue="1"
           />
         </label>
+      )}
+      {!hidden &&
+        edit?.documents?.map((d) => (
+          <a
+            key={d.reference}
+            target="_blank"
+            rel="noreferrer"
+            href={
+              d.provider === "gmail"
+                ? "https://mail.google.com/mail/u/0/#all/" +
+                  encodeURIComponent(d.reference)
+                : "https://drive.google.com/file/d/" +
+                  encodeURIComponent(d.reference) +
+                  "/view"
+            }
+          >
+            {d.label} ↗
+          </a>
+        ))}
+      {edit?.evidence && (
+        <p>{hidden ? "Evidência registrada" : edit.evidence}</p>
+      )}
+      {edit?.original?.conversion && (
+        <p>
+          Valor de origem ·{" "}
+          {fmt(
+            edit.original.conversion.amount,
+            edit.original.conversion.currency,
+          )}
+        </p>
       )}
       {edit?.expected != null && edit.value !== edit.expected && (
         <p>
@@ -768,6 +809,22 @@ export default function Lara({
               resolver.
             </p>
             {review.map(ledger)}
+            {live && (
+              <details>
+                <summary>Classificados por regra ou comprovante</summary>
+                {state.entries
+                  .filter((x) => x.evidence && !x.review)
+                  .map((x) => (
+                    <div key={x.id}>
+                      {ledger(x)}
+                      <small>
+                        {x.category} ·{" "}
+                        {hidden ? "Evidência registrada" : x.evidence}
+                      </small>
+                    </div>
+                  ))}
+              </details>
+            )}
             {cardReview.length > 0 && (
               <details>
                 <summary>
@@ -829,7 +886,47 @@ export default function Lara({
           <>
             <Month month={month} set={setMonth} today={today} />
             <h2 className="amount">{br(total)}</h2>
-            <p>Consumo em reais · contas e cartões · sem duplicar faturas</p>
+            <p>
+              Consumo efetivado em reais · sem faturas, aportes ou
+              transferências internas
+            </p>
+            {live && (
+              <details>
+                <summary>
+                  Cartão pendente ·{" "}
+                  {br(
+                    (state.purchases || [])
+                      .filter(
+                        (p) =>
+                          p.pending &&
+                          p.date.startsWith(month) &&
+                          p.currency === "BRL" &&
+                          !["Fatura", "Transferência"].includes(p.category),
+                      )
+                      .reduce((n, x) => n + x.value, 0),
+                  )}
+                </summary>
+                {state.categories.map((c) => {
+                  const line =
+                    state.purchases?.filter(
+                      (p) =>
+                        p.pending &&
+                        p.date.startsWith(month) &&
+                        p.currency === "BRL" &&
+                        p.category === c &&
+                        !["Fatura", "Transferência"].includes(c),
+                    ) || [];
+                  return line.length ? (
+                    <details key={c}>
+                      <summary>
+                        {c} · {br(line.reduce((n, p) => n + p.value, 0))}
+                      </summary>
+                      {line.map(cardRow)}
+                    </details>
+                  ) : null;
+                })}
+              </details>
+            )}
             {live && (
               <details>
                 <summary>Compras e estornos de cartão</summary>

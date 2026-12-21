@@ -25,12 +25,10 @@ export function Setup({
         O saldo de abertura é estimado a partir do primeiro extrato do mês.
         Confira com o extrato anterior antes de confiar na projeção.
       </p>
-      {staged.filter((x) => x.bank === "XP Banking").length > 1 && (
-        <p className="red">
-          XP • duas contas com possível sobreposição. Confira a origem antes de
-          incluir uma delas.
-        </p>
-      )}
+      <p>
+        A Wise mantém uma subconta por moeda. Na XP, apenas a conta pessoal
+        identificada entra no fluxo.
+      </p>
       {staged.map((b) => (
         <div key={b.account} className="listline">
           <strong>
@@ -189,6 +187,7 @@ export function Portfolio({ s, change, hidden, today }: Props) {
   return (
     <>
       <h2>Patrimônio por moeda</h2>
+      <p>Posições da XP sem titularidade confirmada ficam fora do total.</p>
       <p>
         Contas + investimentos − dívidas cadastradas. Confira se um investimento
         já está incluído no saldo da conta.

@@ -42,6 +42,7 @@ export function summary(s: State, name: string, day = localDay()) {
                 e.date.startsWith(month) &&
                 e.status === "Efetivado" &&
                 e.category === c &&
+                !e.excludedCost &&
                 !["Transferência", "Fatura"].includes(c) &&
                 e.value < 0 &&
                 s.accounts.some(
@@ -54,6 +55,7 @@ export function summary(s: State, name: string, day = localDay()) {
               ?.filter(
                 (p) =>
                   !p.pending &&
+                  !["Fatura", "Transferência"].includes(p.category) &&
                   p.currency === "BRL" &&
                   p.date.startsWith(month) &&
                   p.category === c,
@@ -194,6 +196,16 @@ export const taxonomy = [
   "Restaurant",
   "Bakery",
   "Gas station",
+  "Sports goods",
+  "Donations",
+  "Clothing",
+  "Wellness and fitness",
+  "Digital services",
+  "Tolls and in vehicle payment",
+  "Pet supplies and vet",
+  "Telecommunications",
+  "Shopping",
+  "Mileage programs",
 ];
 const groups = [
   "A identificar",
@@ -204,6 +216,13 @@ const groups = [
   "Casa",
   "Moradia",
   "Assinaturas",
+  "Vestuário",
+  "Doações",
+  "Clube e esportes",
+  "Serviços digitais",
+  "Pets",
+  "Compras",
+  "Livros",
 ];
 export async function train(sql: any) {
   if (!(await reserve(sql))) return { blocked: true };
@@ -222,4 +241,29 @@ export async function train(sql: any) {
   await sql`update lara.ai_budget set mapping=${sql.json(map)} where scope='lara'`;
   await sql`update lara.integrations set status='verified',last_success=now() where provider='openai'`;
   return { ok: true, labels: taxonomy.length };
+}
+
+export async function matchPolicy(sql: any) {
+  if (!(await reserve(sql))) return { blocked: true };
+  const signals = {
+    sameDayUnique:
+      "Débito identificado como pagamento de fatura e contrapartida identificada como pagamento no cartão. Único par na mesma instituição, mesma data, moeda e valor.",
+    collision:
+      "Dois pagamentos de cartão e um débito com mesmo valor, sem identificador que os distinga.",
+    absent: "Há débito em conta sem correspondente no cartão.",
+    divergent: "Contrapartida com valor diferente e sem prova do residual.",
+  };
+  const result = await completion(
+    sql,
+    JSON.stringify(signals),
+    "Avalie as quatro possibilidades de conciliação de faturas. Responda só um objeto JSON com as mesmas quatro chaves e valores link ou review. Use link apenas para pares inequívocos e review para ambiguidades. Não use markdown.",
+  );
+  const choice = JSON.parse(result.output[0].content[0].text);
+  if (
+    choice.sameDayUnique !== "link" ||
+    ["collision", "absent", "divergent"].some((k) => choice[k] !== "review")
+  )
+    return { blocked: true };
+  await sql`update lara.ai_budget set match_policy=${sql.json(choice)} where scope='lara'`;
+  return { ok: true };
 }

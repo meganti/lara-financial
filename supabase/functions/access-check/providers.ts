@@ -74,7 +74,8 @@ export async function coverage(
   portfolio = false,
 ) {
   const keys = await sql`select name,value from lara.bank_access`;
-  const pins = await sql`select bank,item from lara.personal_connections`;
+  const pins =
+    await sql`select bank,item,allowed_account from lara.personal_connections`;
   return Promise.all(
     keys
       .filter((k: any) => !only || k.name.slice(12) === only)
@@ -113,7 +114,28 @@ export async function coverage(
             http: a.http,
             shape: Object.keys(a),
           };
-        const accounts = a.results.filter((x: any) => x.type === "BANK");
+        const blocked =
+          await sql`select number_digits from lara.excluded_accounts where bank=${name}`;
+        const pin = pins.find((p: any) => p.bank === name)?.allowed_account;
+        const allowed = a.results
+          .filter((x: any) =>
+            pin ? (x.account_id || x.id) === pin : name !== "XP Banking",
+          )
+          .filter(
+            (x: any) =>
+              !blocked.some((b: any) =>
+                [x.number, x.bankData?.transferNumber].some((v) =>
+                  String(v)
+                    .replace(/\D/g, "")
+                    .replace(/^0+/, "")
+                    .endsWith(b.number_digits),
+                ),
+              ),
+          );
+        // An account under power of attorney shares the connector. No unverified XP statement is requested.
+        if (name === "XP Banking" && allowed.length !== 1)
+          return { bank: name, blocked: true };
+        const accounts = allowed.filter((x: any) => x.type === "BANK");
         const today = new Intl.DateTimeFormat("sv-SE", {
           timeZone: "America/Sao_Paulo",
         }).format(new Date());
@@ -126,7 +148,7 @@ export async function coverage(
               k.value,
               item,
               name,
-              a.results,
+              allowed,
               from,
               today,
             ),
@@ -167,6 +189,29 @@ export async function coverage(
           const rows = t.results.filter(
             (m: any) => m.status === "POSTED" && !m.scheduled,
           );
+          if (name === "Wise") {
+            const evidence =
+              await sql`select *,day::text as day from lara.currency_evidence where account=${id}`;
+            for (const m of rows) {
+              const proof = evidence.find(
+                (v: any) =>
+                  v.reference === m.id &&
+                  v.day === m.date.slice(0, 10) &&
+                  v.original_currency === m.currencyCode &&
+                  v.settled_currency === acc.currencyCode &&
+                  decimal(m.amount) &&
+                  Number(v.original_amount) === minor(m.amount),
+              );
+              if (proof) {
+                m.conversion = {
+                  currency: m.currencyCode,
+                  amount: minor(m.amount),
+                };
+                m.amount = (Number(proof.settled_amount) / 100).toFixed(2);
+                m.currencyCode = acc.currencyCode;
+              }
+            }
+          }
           const valid = rows.every(
             (m: any) =>
               m.id &&
@@ -206,6 +251,7 @@ export async function coverage(
                   hint: m.category || "",
                 })),
               items: rows.map((m: any) => ({
+                conversion: m.conversion,
                 id: m.id,
                 date: m.date.slice(0, 10),
                 value: minor(m.amount),
@@ -218,7 +264,7 @@ export async function coverage(
         }
         return {
           bank: name,
-          cards: a.results.length - accounts.length,
+          cards: allowed.filter((x: any) => x.type === "CREDIT").length,
           report,
         };
       }),
@@ -310,6 +356,11 @@ async function products(
   const coverage: any[] = [];
   const save = async (source: string, body: object) =>
     sql`insert into lara.portfolio_stage(bank,source,snapshot) values(${name},${source},${sql.json(body)}) on conflict(bank,source) do update set checked_at=now(),snapshot=excluded.snapshot`;
+  const pins =
+    name === "XP Banking"
+      ? await sql`select asset_id from lara.verified_positions v join lara.personal_connections c on v.bank=c.bank and v.account=c.allowed_account where v.bank=${name}`
+      : null;
+  if (pins && !pins.length) return [{ restricted: true }];
   const i = await bank(key, "investments/list", {
     item,
     page: 1,
@@ -326,14 +377,18 @@ async function products(
     const valid = i.results.filter(
       (a: any) =>
         a.id &&
+        (!pins || pins.some((p: any) => p.asset_id === "inv:" + a.id)) &&
         a.name &&
         decimal(a.balance) &&
         a.currencyCode &&
         a.status !== "CLOSED",
     );
-    coverage.push({ investments: valid.length, total: i.total });
+    coverage.push({
+      investments: valid.length,
+      total: pins?.length ?? i.total,
+    });
     if (valid.length)
-      await save("investments", {
+      await save(pins ? "approved" : "investments", {
         assets: valid.map((a: any) => ({
           id: "inv:" + a.id,
           name: a.name,

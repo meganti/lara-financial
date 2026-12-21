@@ -39,6 +39,16 @@ export const statuses = [
   "Previsto",
 ] as const;
 export type Entry = {
+  settlement?: string;
+  documents?: {
+    label: string;
+    provider: "gmail" | "drive";
+    reference: string;
+  }[];
+
+  manualCategory?: boolean;
+  excludedCost?: boolean;
+  evidence?: string;
   scheduled?: boolean;
   id: string;
   date: string;
@@ -202,6 +212,7 @@ export function monthly(e: Entry, count: number) {
   return rows;
 }
 export type Movement = {
+  conversion?: { currency: string; amount: number };
   hint?: string;
   id: string;
   date: string;
@@ -257,6 +268,7 @@ export type Asset = {
   currency: string;
 };
 export type Purchase = Movement & {
+  manualCategory?: boolean;
   pending?: boolean;
   card: string;
   category: string;
@@ -501,6 +513,7 @@ export function portfolio(
     const old = previous.get(x.id);
     purchases.set(x.id, {
       ...x,
+      manualCategory: old?.manualCategory,
       category: old?.category || classification(x.hint),
     });
   }

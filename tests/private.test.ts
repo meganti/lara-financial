@@ -181,6 +181,21 @@ test("revisões por titular, concorrência, restauração e última reserva perm
       "utf8",
     ).split("revoke all")[0];
     await db.exec(ddl);
+    await db.exec(
+      "create table lara.bank_stage(bank text,account text);create table lara.personal_connections(bank text,allowed_account text);create table lara.portfolio_stage(bank text,source text,snapshot jsonb);create table lara.verified_positions(bank text,account text,asset_id text);" +
+        readFileSync(
+          "supabase/migrations/20261221194000_visible_accounts.sql",
+          "utf8",
+        ).split("revoke all")[0],
+    );
+    await db.exec(
+      "insert into lara.bank_stage values('XP Banking','allowed'),('XP Banking','excluded');insert into lara.personal_connections values('XP Banking','allowed')",
+    );
+    assert.deepEqual(
+      (await db.query("select account from lara.visible_accounts")).rows,
+      [{ account: "allowed" }],
+    );
+
     const sql = {
       begin: (run: any) =>
         db.transaction(async (tx) => {
@@ -198,6 +213,16 @@ test("revisões por titular, concorrência, restauração e última reserva perm
           return run(tag);
         }),
     };
+    await assert.rejects(
+      book(sql, "one", {
+        action: "save",
+        version: 0,
+        book: {
+          ...s,
+          accounts: s.accounts.map((x) => ({ ...x, external: "excluded" })),
+        },
+      }),
+    );
     assert.deepEqual(
       await book(sql, "one", { action: "save", version: 0, book: s }),
       { version: 1 },
@@ -275,4 +300,101 @@ test("consentimento MCP exige o cliente, o escopo e um código único com revoga
   } finally {
     await db.close();
   }
+});
+import {
+  classify,
+  type Rule,
+} from "../supabase/functions/access-check/classify";
+test("regra exata é distinta do reembolso e respeita sentido e titular", () => {
+  const rules: Rule[] = [
+    {
+      code: "fixed",
+      direction: -1,
+      category: "Auxílio",
+      pattern: "pix enviado teste$",
+      amount: 12345,
+      review: false,
+    },
+    {
+      code: "default",
+      direction: -1,
+      category: "Reembolso",
+      pattern: "pix enviado teste$",
+      review: false,
+    },
+  ];
+  const entries = [-12345, -12346, 12345].map((value) => ({
+    ...e,
+    value,
+    name: "PIX enviado Téste",
+  }));
+  assert.deepEqual(
+    classify({ ...s, entries }, rules, {}).entries.map((e) => e.category),
+    ["Auxílio", "Reembolso", "Casa"],
+  );
+  assert.equal(
+    classify(
+      { ...s, entries: [{ ...entries[0], manualCategory: true }] },
+      rules,
+      {},
+    ).entries[0].category,
+    "Casa",
+  );
+});
+test("evidência exige quantidade, conta e data", () => {
+  const rules: Rule[] = [
+    {
+      code: "test",
+      direction: -1,
+      category: "Tributo",
+      pattern: "internet",
+      amount: 10000,
+      on_day: today,
+      bank: "Teste",
+      expected_count: 2,
+      review: false,
+    },
+  ];
+  assert.equal(
+    classify({ ...s, entries: [e] }, rules, {}).entries[0].review,
+    true,
+  );
+  const rows = classify(
+    { ...s, entries: [e, { ...e, id: "two" }, { ...e, date: "2026-12-20" }] },
+    rules,
+    {},
+  ).entries;
+  assert.deepEqual(
+    rows.map((x) => x.category),
+    ["Tributo", "Tributo", "Casa"],
+  );
+});
+import { linkBills } from "../supabase/functions/access-check/classify";
+test("vincula quitação única, bloqueia par duplicado e não altera saldo", () => {
+  const payment = { ...s.entries[0], category: "Fatura" };
+  const card = {
+    ...m,
+    id: "p",
+    category: "Fatura",
+    card: "Teste · 0000",
+    currency: "BRL",
+  };
+  const state = { ...s, entries: [payment], purchases: [card] };
+  const policy = { sameDayUnique: "link" };
+  assert.equal(linkBills(state, policy).entries[0].settlement, "p");
+  assert.equal(
+    linkBills({ ...state, purchases: [card, { ...card, id: "b" }] }, policy)
+      .entries[0].settlement,
+    undefined,
+  );
+  assert.equal(
+    linkBills({ ...state, purchases: [{ ...card, value: -1 }] }, policy)
+      .entries[0].settlement,
+    undefined,
+  );
+  assert.equal(linkBills(state, {}).entries[0].settlement, undefined);
+  assert.equal(
+    series(linkBills(state, policy), s.primary, today, today).actual,
+    s.accounts[0].balance,
+  );
 });

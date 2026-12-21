@@ -1,3 +1,4 @@
+import { enrich } from "./classify.ts";
 const label = (s: unknown) =>
   typeof s === "string" && s.trim().length > 0 && s.length <= 500;
 const amount = (n: number) => Number.isSafeInteger(n) && Math.abs(n) <= 1e14;
@@ -83,14 +84,22 @@ export async function book(sql: any, owner: string, data: any) {
     const [last] =
       await db`select revision,payload from lara.book where owner_id=${owner} order by revision desc limit 1`;
     const version = last?.revision || 0;
+    const quarantined =
+      await db`select a->>'id' as id from lara.portfolio_stage p, jsonb_array_elements(p.snapshot->'assets') a where bank='XP Banking' and source='investments' and not exists(select 1 from lara.verified_positions v join lara.personal_connections c on c.bank=v.bank and c.allowed_account=v.account where v.bank=p.bank and v.asset_id=a->>'id')`;
+    const restricted = new Set(quarantined.map((r: any) => r.id));
+    const protect = (state: any) => {
+      if (state?.assets)
+        state.assets = state.assets.filter((x: any) => !restricted.has(x.id));
+      return state;
+    };
     if (data.action === "load")
       return {
         version,
-        book: last?.payload,
+        book: protect(last?.payload),
         documents:
           await db`select source,received_at,digest from lara.evidence where owner_id=${owner} order by received_at desc limit 100`,
         staged:
-          await db`select bank,account,checked_at,snapshot from lara.bank_stage order by bank,account`,
+          await db`select bank,account,checked_at,snapshot from lara.visible_accounts order by bank,account`,
         services:
           await db`select provider,status,last_success from lara.integrations union all select 'monitor',case when exists(select 1 from lara.incidents where resolved_at is null) then 'delayed' else 'verified' end,null::timestamptz order by provider`,
       };
@@ -117,6 +126,36 @@ export async function book(sql: any, owner: string, data: any) {
       )
     )
       throw Error();
+    protect(state);
+    const denied =
+      await db`select account from lara.bank_stage except select account from lara.visible_accounts`;
+    if (
+      state.accounts.some(
+        (a: any) =>
+          a.external && denied.some((x: any) => x.account === a.external),
+      )
+    )
+      throw Error();
+    if (data.action === "sync") state = await enrich(db, state);
+    if (data.action === "save" && last) {
+      const old = new Map<string, any>(
+        last.payload.entries.map((e: any) => [e.id, e]),
+      );
+      const cards = new Map<string, any>(
+        last.payload.purchases.map((p: any) => [p.id, p]),
+      );
+      for (const e of state.entries)
+        if (
+          old.has(e.id) &&
+          (old.get(e.id).category !== e.category ||
+            (old.get(e.id).review && !e.review) ||
+            old.get(e.id).manualCategory)
+        )
+          e.manualCategory = true;
+      for (const p of state.purchases)
+        if (cards.has(p.id) && cards.get(p.id).category !== p.category)
+          p.manualCategory = true;
+    }
     await db`insert into lara.book(owner_id,revision,payload) values(${owner},${version + 1},${db.json(state)})`;
     await db`insert into lara.audit_log(owner_id,actor,event) values(${owner},${data.action === "sync" ? "worker" : "owner"},${data.action + " " + (version + 1)})`;
     return { version: version + 1 };

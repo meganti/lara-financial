@@ -18,13 +18,22 @@ export async function sync(sql: any, bank: string, products = false) {
     await sql`select revision,payload from lara.book where owner_id=${owner.sub} order by revision desc limit 1`;
   const today = localDay();
   const rows =
-    await sql`select bank,account,checked_at,snapshot from lara.bank_stage where bank=${bank} and checked_at>now()-interval '6 hours'`;
+    await sql`select bank,account,checked_at,snapshot from lara.visible_accounts where bank=${bank} and checked_at>now()-interval '6 hours'`;
   let s: State = last?.payload || emptyBook();
   let updated = 0;
   if (products) {
     const batch =
-      await sql`select source,checked_at,snapshot from lara.portfolio_stage where bank=${bank} and checked_at>now()-interval '15 minutes'`;
+      await sql`select source,checked_at,snapshot from lara.portfolio_stage where bank=${bank} and checked_at>now()-interval '15 minutes' and (bank<>'XP Banking' or source='approved')`;
     for (const x of batch) {
+      if (bank === "XP Banking") {
+        const positions =
+          await sql`select asset_id from lara.verified_positions v join lara.personal_connections c on v.bank=c.bank and c.allowed_account=v.account where v.bank=${bank}`;
+        if (!x.snapshot.assets) continue;
+        x.snapshot.assets = x.snapshot.assets.filter((a: any) =>
+          positions.some((p: any) => p.asset_id === a.id),
+        );
+        if (!x.snapshot.assets.length) continue;
+      }
       const next = portfolio(
         s,
         x.source,
@@ -42,9 +51,8 @@ export async function sync(sql: any, bank: string, products = false) {
     if (!s.accounts.length && bank !== "Itaú") continue;
     if (
       !s.accounts.some((a) => a.external === row.account) &&
-      (bank === "XP Banking" ||
-        rows.filter((r: Stage) => r.snapshot.currency === row.snapshot.currency)
-          .length !== 1)
+      rows.filter((r: Stage) => r.snapshot.currency === row.snapshot.currency)
+        .length !== 1
     )
       continue;
     const b = { ...row, checked_at: new Date(row.checked_at).toISOString() };
