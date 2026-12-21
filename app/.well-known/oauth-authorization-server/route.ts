@@ -3,6 +3,8 @@ export function GET() {
   return enabled()
     ? Response.json({
         issuer: origin,
+        authorization_response_iss_parameter_supported: true,
+        client_id_metadata_document_supported: true,
         authorization_endpoint: origin + "/oauth/authorize",
         token_endpoint: origin + "/oauth/token",
         response_types_supported: ["code"],

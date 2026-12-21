@@ -80,6 +80,39 @@ const banks: Record<string, string> = {
   WISE: "Wise",
   XP: "XP Banking",
 };
+export function windowStart(today: string, previous?: string) {
+  const month = today.slice(0, 7) + "-01";
+  if (!previous || previous > month) return month;
+  const overlap = add(month, -14);
+  return previous > overlap ? previous : overlap;
+}
+
+// Split truncated ranges only. Never publish a partial or mixed-account batch.
+export async function fullRange(
+  read: (from: string, to: string) => Promise<any>,
+  verify: (r: any) => boolean,
+  from: string,
+  to: string,
+  depth = 0,
+): Promise<any> {
+  const r = await read(from, to);
+  if (!verify(r) || !Array.isArray(r.results))
+    return { incomplete: true, http: r.http };
+  if (!r.truncated && r.total === r.results.length) return r;
+  if (depth >= 5 || from >= to) return { incomplete: true };
+  const mid = add(
+    from,
+    Math.floor((Date.parse(to) - Date.parse(from)) / 172800000),
+  );
+  const a = await fullRange(read, verify, from, mid, depth + 1);
+  if (a.incomplete) return a;
+  const b = await fullRange(read, verify, add(mid, 1), to, depth + 1);
+  if (b.incomplete) return b;
+  const results = [...a.results, ...b.results];
+  if (new Set(results.map((x) => x.id)).size !== results.length)
+    return { incomplete: true };
+  return { ...r, results, total: results.length, truncated: false };
+}
 export async function coverage(
   sql: any,
   stage = false,
@@ -152,7 +185,13 @@ export async function coverage(
         const today = new Intl.DateTimeFormat("sv-SE", {
           timeZone: "America/Sao_Paulo",
         }).format(new Date());
-        const from = today.slice(0, 7) + "-01";
+        const [last] =
+          await sql`select payload->'accounts' as accounts from lara.book order by created_at desc limit 1`;
+        const existing = last?.accounts || [];
+        const from = windowStart(
+          today,
+          existing.find((x: any) => x.name.startsWith(name + " · "))?.since,
+        );
         if (portfolio)
           return {
             bank: name,
@@ -175,12 +214,28 @@ export async function coverage(
             !/^[A-Z]{3}$/.test(acc.currencyCode)
           )
             continue;
-          const t = await bank(k.value, "transactions/list", {
-            account_id: id,
+          const from = windowStart(
+            today,
+            existing.find((x: any) => x.external === id)?.since,
+          );
+          const t = await fullRange(
+            (from, to) =>
+              bank(k.value, "transactions/list", {
+                account_id: id,
+                from,
+                to,
+                detail: "compact",
+              }),
+            (r) =>
+              !r.error &&
+              !r.provider_incident &&
+              r.account?.account_id === id &&
+              r.account.item_id === item &&
+              r.account.bank === name &&
+              r.account.type === "BANK",
             from,
-            to: add(today, 30),
-            detail: "compact",
-          });
+            add(today, 30),
+          );
           if (
             t.error ||
             t.truncated ||
@@ -432,19 +487,24 @@ async function products(
     const card = name + " · " + String(acc.number || id).slice(-4);
     const verified = (a: any) =>
       !a.error &&
-      !a.truncated &&
       !a.provider_incident &&
       a.account?.account_id === id &&
       a.account.item_id === item &&
       a.account.bank === name &&
       a.account.type === "CREDIT" &&
       Array.isArray(a.results);
-    const t = await bank(key, "transactions/list", {
-      account_id: id,
-      detail: "rich",
+    const t = await fullRange(
+      (from, to) =>
+        bank(key, "transactions/list", {
+          account_id: id,
+          detail: "rich",
+          from,
+          to,
+        }),
+      verified,
       from,
-      to: today,
-    });
+      today,
+    );
     if (!verified(t) || t.total !== t.results.length) {
       coverage.push({ card: false, http: t.http });
       continue;
@@ -481,16 +541,17 @@ async function products(
       account_id: id,
       include_open_bill: true,
     });
-    const latest = verified(bills)
-      ? bills.results
-          .filter(
-            (x: any) =>
-              x.dueDate &&
-              decimal(x.totalAmount) &&
-              x.totalAmountCurrencyCode === "BRL",
-          )
-          .sort((a: any, b: any) => b.dueDate.localeCompare(a.dueDate))[0]
-      : null;
+    const latest =
+      verified(bills) && !bills.truncated
+        ? bills.results
+            .filter(
+              (x: any) =>
+                x.dueDate &&
+                decimal(x.totalAmount) &&
+                x.totalAmountCurrencyCode === "BRL",
+            )
+            .sort((a: any, b: any) => b.dueDate.localeCompare(a.dueDate))[0]
+        : null;
     coverage.push({
       purchases: purchases.length,
       bills: !!latest,
@@ -499,6 +560,8 @@ async function products(
       echo: Object.keys(bills.account || {}),
     });
     await save("card:" + id, {
+      from,
+      until: today,
       purchases,
       card,
       bill: latest
@@ -510,4 +573,32 @@ async function products(
     });
   }
   return coverage;
+}
+
+// The worker can only collect evidence previously linked by an owner rule.
+// No caller-provided document ID or file bytes cross the worker boundary.
+export async function archiveLinked(sql: any) {
+  const [owner] =
+    await sql`select decrypted_secret as sub from vault.decrypted_secrets where name='LARA_GOOGLE_OWNER'`;
+  if (!owner?.sub) throw Error();
+  const queue =
+    await sql`select distinct d.provider,d.reference from lara.rule_documents d where not exists(select 1 from lara.evidence e where e.owner_id=${owner.sub} and e.source=d.provider and e.reference=d.reference) order by d.provider,d.reference limit 12`;
+  if (!queue.length) return { archived: 0, failed: 0 };
+  const keys =
+    await sql`select name,value from lara.web_login where name in ('LARA_GOOGLE_CLIENT_ID','LARA_GOOGLE_CLIENT_SECRET')`;
+  const cfg = Object.fromEntries(keys.map((r: any) => [r.name, r.value]));
+  let archived = 0,
+    failed = 0;
+  for (let i = 0; i < queue.length; i += 3) {
+    const settled = await Promise.allSettled(
+      queue
+        .slice(i, i + 3)
+        .map((d: any) =>
+          evidence(sql, cfg, owner.sub, d.provider, d.reference),
+        ),
+    );
+    archived += settled.filter((r) => r.status === "fulfilled").length;
+    failed += settled.filter((r) => r.status === "rejected").length;
+  }
+  return { archived, failed };
 }

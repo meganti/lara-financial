@@ -53,7 +53,7 @@ export function classify(
   for (const plan of s.entries) {
     if (
       !plan.variableRule ||
-      plan.status !== "Manual" ||
+      !["Manual", "Previsto"].includes(plan.status) ||
       plan.ref ||
       plan.manualCategory
     )
@@ -65,8 +65,10 @@ export function classify(
     const candidates = s.entries.filter(
       (x, i) =>
         sameMonth(x) &&
-        x.status === "Efetivado" &&
-        x.ref &&
+        ((x.status === "Efetivado" && !!x.ref) ||
+          (plan.status === "Previsto" &&
+            x.status === "Agendado" &&
+            x.scheduled)) &&
         decisions[i]?.code === plan.variableRule &&
         !decisions[i]?.review,
     );
@@ -100,6 +102,7 @@ export function classify(
           variableRule: plan.variableRule,
           name: plan.name,
           expected: plan.value,
+          ...(e.scheduled && { forecast: plan }),
         }),
         category: add(r.category),
         review:
@@ -146,7 +149,7 @@ export async function enrich(db: any, s: State) {
   const [config] =
     await db`select mapping,match_policy from lara.ai_budget where scope='lara'`;
   return linkBills(
-    classify(s, rules, config?.mapping || {}),
+    settleParts(classify(s, rules, config?.mapping || {})),
     config?.match_policy || {},
   );
 }
@@ -191,4 +194,87 @@ export function linkBills(s: State, policy: Record<string, string>): State {
     return e;
   });
   return { ...s, entries };
+}
+
+// Only merge a complete set of same-day parts. Never guess a subset.
+// Every posted movement stays in the ledger with its original ID and amount.
+export function settleParts(s: State): State {
+  const buckets = new Map<string, Entry[]>();
+  for (const e of s.entries) {
+    const name = norm(e.original?.name || e.name);
+    if (!name || !e.value) continue;
+    const key = JSON.stringify([e.account, e.date, name, Math.sign(e.value)]);
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key)!.push(e);
+  }
+  const consumed = new Set<Entry>(),
+    replacements = new Map<Entry, Entry>();
+  for (const group of buckets.values()) {
+    if (
+      group.length < 3 ||
+      group.length > 25 ||
+      group.some(
+        (x) =>
+          x.scheduled ||
+          x.variableRule ||
+          x.settlement ||
+          x.expected != null ||
+          x.excludedCost ||
+          x.documents?.length,
+      )
+    )
+      continue;
+    const plans = group.filter(
+      (x) => !x.ref && ["Manual", "Previsto", "Automático"].includes(x.status),
+    );
+    const paid = group.filter(
+      (x) =>
+        x.status === "Efetivado" &&
+        x.ref &&
+        x.original &&
+        x.value === x.original.value &&
+        x.date === x.original.date,
+    );
+    if (
+      !plans.length ||
+      !paid.length ||
+      plans.length + paid.length !== group.length ||
+      (plans.length > 1 && paid.length > 1)
+    )
+      continue;
+    const category = plans[0].category;
+    if (
+      category === "A identificar" ||
+      plans.some((p) => p.category !== category) ||
+      paid.some(
+        (p) =>
+          p.manualCategory ||
+          p.evidence ||
+          (p.category !== "A identificar" && p.category !== category),
+      )
+    )
+      continue;
+    const sum = (rows: Entry[]) =>
+      rows.reduce((total, e) => total + e.value, 0);
+    if (sum(plans) !== sum(paid)) continue;
+    const parts = plans.map(({ id, value, rule }) => ({ id, value, rule }));
+    for (const p of plans) consumed.add(p);
+    for (const p of paid)
+      replacements.set(p, {
+        ...p,
+        category,
+        review: false,
+        parts,
+        evidence:
+          plans.length === 1
+            ? "Pagamento em " + paid.length + " partes · soma conferida"
+            : "Pagamento agrupado · " + plans.length + " previsões conferidas",
+      });
+  }
+  return {
+    ...s,
+    entries: s.entries
+      .filter((e) => !consumed.has(e))
+      .map((e) => replacements.get(e) || e),
+  };
 }

@@ -117,7 +117,7 @@ export default function Lara({
     [month, setMonth] = useState(today.slice(0, 7)),
     [cats, setCats] = useState(state.categories),
     [query, search] = useState(""),
-    [hidden, hide] = useState(false),
+    [hidden, hide] = useState(live),
     [nav, showNav] = useState(false),
     [safe, simulate] = useState(false),
     [popup, show] = useState(""),
@@ -253,7 +253,9 @@ export default function Lara({
   const manual = state.entries
     .filter((e) => e.status === "Manual" && e.value < 0)
     .sort((a, b) => a.date.localeCompare(b.date));
-  const review = state.entries.filter((e) => e.review);
+  const review = state.entries
+    .filter((e) => e.review)
+    .sort((a, b) => a.date.localeCompare(b.date));
   const cardReview =
     state.purchases?.filter((p) => p.category === "A identificar") || [];
   const countReview = review.length + cardReview.length;
@@ -533,7 +535,9 @@ export default function Lara({
     const a = state.accounts.find((v) => v.name === e.account)!;
     return (
       <button className="listline" key={e.id} onClick={() => start(e)}>
-        <span>{short(e.date)}</span>
+        <span>
+          {page === 2 ? e.date.split("-").reverse().join("/") : short(e.date)}
+        </span>
         <strong>{e.name}</strong>
         <span>{a.name}</span>
         <b>{fmt(e.value, a.currency)}</b>
@@ -805,10 +809,21 @@ export default function Lara({
           <>
             <h2>{countReview} pendências</h2>
             <p>
-              Movimentos sem finalidade confirmada. Selecione uma categoria para
-              resolver.
+              {countReview
+                ? "Confira os lançamentos e confirme a categoria de cada um."
+                : "Todos os lançamentos importados estão classificados."}
             </p>
-            {review.map(ledger)}
+            {review.map((e) => (
+              <div key={e.id}>
+                {ledger(e)}
+                <small>
+                  {e.status}
+                  {e.category !== "A identificar" &&
+                    " · Sugestão de categoria · " + e.category}
+                  {!hidden && e.evidence && " · " + e.evidence}
+                </small>
+              </div>
+            ))}
             {live && (
               <details>
                 <summary>Classificados por regra ou comprovante</summary>

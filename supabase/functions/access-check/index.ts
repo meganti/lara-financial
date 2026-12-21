@@ -2,7 +2,7 @@ import { ask, train, matchPolicy } from "./assistant.ts";
 import { grants } from "./mcp.ts";
 import { sync, routine } from "./routine.ts";
 import { book } from "./book.ts";
-import { googleCheck, coverage, evidence } from "./providers.ts";
+import { googleCheck, coverage, evidence, archiveLinked } from "./providers.ts";
 import postgres from "npm:postgres@3.4.7";
 
 const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, {
@@ -237,7 +237,15 @@ Deno.serve(async (req) => {
             }),
           );
         }
-        if (action === "routine") return reply(200, await routine(sql));
+        if (action === "routine") {
+          const planned = await routine(sql);
+          const docs = await archiveLinked(sql);
+          return reply(200, {
+            ...planned,
+            documents: docs,
+            incomplete: docs.failed > 0,
+          });
+        }
         if (action === "onboard") {
           const results = [];
           for (const bank of ["Nubank", "Mercado Pago", "Wise"])

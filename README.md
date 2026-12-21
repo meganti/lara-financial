@@ -1,6 +1,6 @@
 # Lara
 
-Aplicação pessoal em português do Brasil. A versão privada usa PostgreSQL e Vault no Supabase, autenticação Google e consultas bancárias em leitura. O domínio fica bloqueado até a liberação da publicação. Não há integração com planilhas ou execução de pagamentos.
+Aplicação pessoal em português do Brasil. A versão privada usa PostgreSQL e Vault no Supabase, autenticação Google e consultas bancárias em leitura. O domínio https://lara.meganti.com.br oferece acesso autenticado com Google para um único titular. Não há integração com planilhas ou execução de pagamentos.
 
 ## Ambiente local
 
@@ -23,8 +23,8 @@ Para a aplicação privada, use LARA_DEMO=false e as variáveis do .env.example.
 - O banco mantém versões por titular em lara.book. A edição envia a versão conhecida e rejeita colisões. Restaurar cria outra versão. O histórico consome espaço proporcional ao volume do livro. O limite por versão é 4 MB e a interface limita as gravações a 3,5 MB. Antes de carga histórica extensa, migrar a gravação para registros incrementais.
 - O extrato usa a data da fonte e centavos. A primeira abertura usa saldo consultado menos lançamentos efetivados do mês. É uma estimativa até confronto independente. Contas e patrimônio permanecem separados por moeda. Não converter valores com câmbio presumido.
 - A classificação inicial usa regras e um mapa de termos genéricos gerado pela OpenAI. O botão de IA manda somente a pergunta para interpretar a intenção. As consultas e contas são calculadas no servidor. Cada requisição reserva cinco centavos de dólar no mês UTC, inclusive falhas. O sistema não reutiliza a diferença entre reserva e gasto real.
-- O timer lara-finance.timer invoca ops/finance.sh às 08h, 09h e 20h em Porto Alegre. Verifique systemctl list-timers lara-finance.timer e journalctl -u lara-finance.service. A execução parcial precisa ser investigada mesmo se outras contas estiverem atualizadas. O cron lara-watchdog no Supabase verifica atraso por instituição e registra falhas e recuperações. Toda notificação fica retida.
+- O timer lara-finance.timer invoca ops/finance.sh às 08h, 09h e 20h em Porto Alegre. Verifique systemctl list-timers lara-finance.timer e journalctl -u lara-finance.service. A execução parcial precisa ser investigada mesmo se outras contas estiverem atualizadas. O cron lara-watchdog no Supabase verifica atraso por instituição e registra falhas e recuperações. A fila de notificações é entregue pela ponte do n8n conforme a configuração privada do provedor dax.
 - Para pausar, use systemctl disable --now lara-finance.timer e aguarde o término do ciclo em andamento. Para suspender o monitor, use cron.unschedule com o nome lara-watchdog. Preserve versões, incidentes e recibos. Suspenda o contêiner com docker stop lara-web. Não altere outros serviços nem o Caddy.
-- ChatGPT fica bloqueado por duas condições independentes, LARA_MCP_ENABLED e lara.integrations.enabled. A ativação futura exige cliente pré-cadastrado em LARA_MCP_CLIENT_ID, callback exato em LARA_MCP_REDIRECT, domínio HTTPS e consentimento do titular por escopo. O código dura um minuto e o token dura 15 minutos. O titular pode revogar todas as sessões na configuração. Não há ferramenta de escrita.
+- A leitura do ChatGPT depende de duas configurações independentes, LARA_MCP_ENABLED e lara.integrations.enabled. O cliente oficial tem identificador fixado em LARA_MCP_CLIENT_ID, retorno exato em LARA_MCP_REDIRECT e consentimento do titular por escopo. O código dura um minuto e o token dura 15 minutos. O titular pode revogar todas as sessões na configuração. Não há ferramenta de escrita.
 
 Consulte o [plano de fases](docs/Fases.md) e o [relatório de homologação](docs/Homologacao.md).

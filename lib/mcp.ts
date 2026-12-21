@@ -31,7 +31,8 @@ export function authorize(p: URLSearchParams) {
     code = p.get("code_challenge") || "";
   if (
     !scope ||
-    !scopes.includes(scope) ||
+    !scope.split(" ").every((x) => scopes.includes(x)) ||
+    new Set(scope.split(" ")).size !== scope.split(" ").length ||
     !state ||
     state.length > 1024 ||
     p.get("response_type") !== "code" ||

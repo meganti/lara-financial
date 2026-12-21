@@ -1,0 +1,26 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "lara",
+  "version": "1.0.0",
+  "author": { "name": "Meganti" },
+  "description": "Consulte o saldo da conta principal, a previsão de 30 dias e os custos do mês.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Lara",
+        "shortDescription": "Saldo, previsão e custos",
+        "longDescription": "Consulte a Lara em português com autorização de leitura. Veja o saldo da conta principal, o primeiro dia previsto no negativo e os gastos do mês por categoria.",
+        "developerName": "Meganti",
+        "category": "Finance",
+        "brandColor": "#006b54",
+        "logo": "./assets/lara.svg",
+        "composerIcon": "./assets/lara.svg",
+        "defaultPrompt": [
+          "Quando minha conta pode ficar negativa?",
+          "Como estão meus gastos por categoria?",
+          "Qual é meu saldo disponível?"
+        ]
+      }
+    }
+  }
+}

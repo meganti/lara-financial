@@ -8,18 +8,24 @@ export async function POST(req: Request) {
   )
     return new Response(null, { status: 403 });
   try {
+    if (req.method !== "POST") throw Error();
     const raw = req.headers
       .get("authorization")
       ?.match(/^Bearer ([\w-]{43})$/)?.[1];
     if (!raw) throw Error();
     const { method, id, params, jsonrpc } = await req.json();
+    if (
+      jsonrpc !== "2.0" ||
+      (method === "tools/call" && Object.keys(params?.arguments || {}).length)
+    )
+      throw Error();
     const tool = method === "tools/call" ? params?.name : undefined;
     const { scope, answer } = await broker({
       action: "mcp",
       token: hash(raw),
       tool,
     });
-    if (jsonrpc !== "2.0") throw Error();
+
     if (method === "notifications/initialized")
       return new Response(null, { status: 202 });
     const send = (result: unknown) => Response.json({ id, jsonrpc, result });
@@ -36,22 +42,20 @@ export async function POST(req: Request) {
     if (method === "ping") return send({});
     if (method === "tools/list")
       return send({
-        tools: [
-          {
-            name: scope,
-            description: "Consulta pessoal de " + scope,
-            inputSchema: {
-              type: "object",
-              properties: {},
-              additionalProperties: false,
-            },
-            annotations: {
-              readOnlyHint: true,
-              openWorldHint: false,
-              destructiveHint: false,
-            },
+        tools: (scope || "").split(" ").map((name) => ({
+          name,
+          description: "Consulta pessoal de " + name,
+          inputSchema: {
+            type: "object",
+            properties: {},
+            additionalProperties: false,
           },
-        ],
+          annotations: {
+            readOnlyHint: true,
+            openWorldHint: false,
+            destructiveHint: false,
+          },
+        })),
       });
     if (tool && answer)
       return send({ content: [{ type: "text", text: answer }] });

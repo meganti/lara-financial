@@ -1,4 +1,25 @@
-# Homologação privada da Lara
+# Lara em operação autenticada
+
+## Atualização de 21/12/2026
+
+O titular autorizou a publicação autenticada e os alertas individuais pela Dax. Esta seção substitui os estados históricos abaixo. O domínio HTTPS usa o contêiner lara-app com imagem release-4. Há duas redes Docker, lara-proxy para o Caddy e lara-db6 para conexão IPv6 com o banco. Não há publicação direta de portas. Verificar a conexão do Caddy à rede lara-proxy após recriar seu contêiner. A imagem anterior lara-live fica disponível para retorno. As configurações da rota anterior e de bloqueio estão na VPS em /opt/lara/route-3.bak e /opt/lara/route-reserved.bak. Para retornar, restaurar unicamente a rota caddy-local/lara.caddy, validar o Caddyfile completo e recarregar o Caddy.
+
+| Área | Verificação atual | Pendente |
+|---|---|---|
+| Acesso | Login do titular em HTTPS verificado no Chrome. A gravação anônima recebeu 403. Valores ocultos por padrão. | Renovação de leitura fora do teste do Google e rotação da credencial da IA. |
+| Livro | Teste de restauração lógica de 13 tabelas na mesma sessão PostgreSQL, com igualdade integral. Histórico inválido rejeitado pelo banco. | Testar restauração integral de backup do provedor em ambiente isolado. Migrar versões extensas para alterações incrementais. |
+| Extratos | Reconsulta de até 14 dias do mês anterior respeitando a abertura. Intervalos truncados são subdivididos e lotes incompletos são recusados. Teste de virada de ano com lançamento tardio. | Comprovar saldos anteriores, conferir incidentes durante a semana e revisar lotes que excedam os limites por dia. |
+| Fluxo e conciliação | Mensalidades variáveis com previsão substituída por agendamento e efetivação. As nove pendências foram resolvidas. Pagamentos divididos ou agrupados exigem conta, data, descrição, direção, categoria compatível e soma exata. | Testar ambiguidades e estornos reais, feriados e vigências. |
+| Documentos | A rotina arquiva documentos vinculados às regras do titular. Conferidos 11 hashes. | Descoberta de novos anexos e extração automática de dados. |
+| Cartões e patrimônio | A troca de identificador preserva a categoria de correspondências únicas. Compras fora da janela são mantidas. XP mostra bruto e líquido quando disponíveis. A posição manual de previdência tem data de referência. | Testes de fechamento, parcelas, IOF, liquidez, duplicidades e câmbio. |
+| Alertas | Um envio individual registrado pela Dax. Simulação separada do Supabase até o n8n com resposta HTTP 200, sem segundo envio. Monitor verifica cada conta no livro. | Confirmar o recebimento no aparelho e o primeiro recibo automático de evento real. |
+| ChatGPT | Plugin privado em plugins/lara. Metadados OAuth verificados, consulta sem token recusada com 401. | Consentimento do titular e primeira consulta autenticada. |
+| Produção | Compilação na VPS e 36 testes locais. | Semana de operação paralela, revisão de recuperação e pendências acima. |
+
+A função alert-claim usa autenticação própria com um código descartável válido por 90 segundos. O webhook recebe apenas o código. O servidor decide o destinatário e a mensagem, sem saldos ou documentos. O cron lara-alerts verifica a fila a cada minuto. Recibos desconhecidos não são reenviados. Consultar lara.outbox e comparar o dispatch_id com o pedido da Dax antes de intervir. Para pausar, desabilitar dax em lara.integrations e conferir eventos em curso. Para bloquear leituras do ChatGPT, desabilitar chatgpt_mcp e revogar os acessos na configuração.
+
+## Histórico anterior à autorização
+
 
 Registro de 21/12/2026. A data corresponde às consultas, sem garantia de atualização em tempo real. O sistema não paga contas, não dá ordens e não envia mensagens. A demonstração permanece isolada. Nenhum arquivo de planilha foi usado.
 

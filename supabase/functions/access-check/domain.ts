@@ -40,6 +40,7 @@ export const statuses = [
 ] as const;
 export type Entry = {
   settlement?: string;
+  parts?: { id: string; value: number; rule?: string }[];
   documents?: {
     label: string;
     provider: "gmail" | "drive";
@@ -64,6 +65,7 @@ export type Entry = {
   original?: Movement;
   expected?: number;
   variableRule?: string;
+  forecast?: Entry;
 };
 export type Account = {
   external?: string;
@@ -260,6 +262,7 @@ export function preview(input: Movement[], state: State, account: string) {
 }
 
 export type Asset = {
+  netValue?: number;
   id: string;
   name: string;
   alias: string;
@@ -426,10 +429,25 @@ export function connect(s: State, b: Stage, today: string) {
     accounts: [...s.accounts.filter((x) => x.name !== name), a],
     primary: s.primary || name,
   };
+  const previous = s.entries.filter(
+    (e) => e.account === name && e.scheduled && e.status !== "Efetivado",
+  );
   const clean = {
     ...next,
     entries: b.snapshot.scheduled
-      ? bankSchedule(next, name, [], today)
+      ? bankSchedule(next, name, [], today).concat(
+          previous.flatMap((e) =>
+            e.forecast &&
+            e.forecast.account === name &&
+            e.forecast.variableRule === e.variableRule &&
+            e.forecast.rule === e.rule &&
+            e.forecast.status === "Previsto" &&
+            !e.forecast.ref &&
+            !e.forecast.scheduled
+              ? [e.forecast]
+              : [],
+          ),
+        )
       : next.entries,
   };
   const posted = {
@@ -439,7 +457,39 @@ export function connect(s: State, b: Stage, today: string) {
   return b.snapshot.scheduled
     ? {
         ...posted,
-        entries: bankSchedule(posted, name, b.snapshot.scheduled, today),
+        entries: bankSchedule(posted, name, b.snapshot.scheduled, today).map(
+          (e) => {
+            if (
+              e.account !== name ||
+              !e.original ||
+              (!e.scheduled && !items.some((m) => m.id === e.original?.id)) ||
+              e.manualCategory
+            )
+              return e;
+            const same = (m: Movement) =>
+              m.name === e.original?.name &&
+              m.date === e.original.date &&
+              m.value === e.original.value;
+            const candidates = previous.filter(
+              (p) => p.original && same(p.original),
+            );
+            if (
+              candidates.length !== 1 ||
+              !candidates[0].manualCategory ||
+              [...items, ...(b.snapshot.scheduled || [])].filter(same)
+                .length !== 1
+            )
+              return e;
+            const prior = candidates[0];
+            return {
+              ...e,
+              manualCategory: true,
+              category: prior.category,
+              evidence: prior.evidence,
+              review: prior.review,
+            };
+          },
+        ),
       }
     : posted;
 }
@@ -497,6 +547,8 @@ export function portfolio(
   record: {
     assets?: Asset[];
     purchases?: Purchase[];
+    from?: string;
+    until?: string;
     card?: string;
     bill?: { amount: number; due: string };
   },
@@ -509,9 +561,32 @@ export function portfolio(
     assets.set(x.id, { ...x, alias: assets.get(x.id)?.alias || x.name });
   if (record.purchases)
     for (const [id, p] of purchases)
-      if (p.pending && id.startsWith(source + ":")) purchases.delete(id);
+      if (
+        p.pending &&
+        id.startsWith(source + ":") &&
+        (!record.from || p.date >= record.from) &&
+        (!record.until || p.date <= record.until)
+      )
+        purchases.delete(id);
   for (const x of record.purchases || []) {
-    const old = previous.get(x.id);
+    const equal = (p: Purchase) =>
+      p.card === x.card &&
+      p.currency === x.currency &&
+      p.date === x.date &&
+      p.value === x.value &&
+      p.name === x.name;
+    const prior = [...previous.values()].filter(
+      (p) =>
+        p.pending &&
+        p.id.startsWith(source + ":") &&
+        !purchases.has(p.id) &&
+        equal(p),
+    );
+    const old =
+      previous.get(x.id) ||
+      (prior.length === 1 && record.purchases?.filter(equal).length === 1
+        ? prior[0]
+        : undefined);
     purchases.set(x.id, {
       ...x,
       manualCategory: old?.manualCategory,
@@ -519,7 +594,7 @@ export function portfolio(
     });
   }
   const cards = { ...s.cards };
-  if (record.card)
+  if (record.card && (record.bill || !cards[source]))
     cards[source] = { card: record.card, ...record.bill, checked };
   return {
     ...s,

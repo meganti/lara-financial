@@ -1,0 +1,13 @@
+lara.meganti.com.br {
+    header {
+        >Cache-Control "private, no-store"
+        X-Robots-Tag "noindex, nofollow"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        X-Frame-Options "DENY"
+    }
+    request_body {
+        max_size 4MB
+    }
+    reverse_proxy lara-app:3187
+}

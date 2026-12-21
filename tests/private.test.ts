@@ -449,3 +449,266 @@ test("previsão variável baixa uma vez por mês mesmo com outro valor e dia", (
   );
   assert.equal(run([{ ...plan, date: "2027-01-01" }, paid]).length, 2);
 });
+
+import {
+  fullRange,
+  windowStart,
+} from "../supabase/functions/access-check/providers";
+test("virada de ano preserva a abertura e recupera lançamentos tardios uma vez", () => {
+  const jan = "2027-01-02";
+  assert.equal(windowStart(jan, today), today);
+  assert.equal(windowStart(jan, b.snapshot.since), "2026-12-18");
+  assert.equal(windowStart(jan), "2027-01-01");
+  const batch = {
+    ...b,
+    checked_at: jan,
+    snapshot: {
+      ...b.snapshot,
+      since: "2026-12-18",
+      until: jan,
+      balance: 4000,
+      items: [m, { ...m, id: "late", date: "2026-12-31", value: -1000 }],
+    },
+  };
+  const next = connect(connect(s, batch, jan), batch, jan);
+  assert.equal(next.entries.length, 2);
+  assert.equal(series(next, s.primary, jan, jan).difference, 0);
+});
+test("lote truncado é subdividido e origem divergente invalida o conjunto", async () => {
+  const read = async (from: string, to: string) => ({
+    account: from,
+    total: from === to ? 1 : 2,
+    results: [{ id: from }],
+  });
+  const result = await fullRange(read, () => true, "2026-12-31", "2027-01-01");
+  assert.equal(result.results.length, 2);
+  assert.equal(
+    (
+      await fullRange(
+        read,
+        (r) => r.account !== "2027-01-01",
+        "2026-12-31",
+        "2027-01-01",
+      )
+    ).incomplete,
+    true,
+  );
+});
+test("agendamento com ID substituído carrega a confirmação manual para o extrato", () => {
+  const due = { ...m, id: "p", date: "2027-01-03" };
+  const entries = bankSchedule(s, s.primary, [due], today);
+  const plan = {
+    ...s,
+    entries: entries.map((x) =>
+      x.scheduled ? { ...x, category: "Casa", manualCategory: true } : x,
+    ),
+  };
+  const result = connect(
+    plan,
+    {
+      ...b,
+      snapshot: {
+        ...b.snapshot,
+        scheduled: [],
+        items: [{ ...due, id: "new" }],
+      },
+    },
+    due.date,
+  );
+  assert.equal(result.entries.length, 2);
+  assert.equal(result.entries[1].category, "Casa");
+  assert.equal(result.entries[1].status, "Efetivado");
+});
+test("cartão preserva pendências anteriores ao intervalo e confirmação após troca de ID", () => {
+  const p = {
+    ...m,
+    id: "c:1",
+    value: 100,
+    card: "Cartão",
+    currency: "BRL",
+    category: "Casa",
+    pending: true,
+    manualCategory: true,
+  };
+  const state = {
+    ...s,
+    purchases: [p, { ...p, id: "c:2", date: "2026-12-01" }],
+  };
+  const next = portfolio(
+    state,
+    "c",
+    {
+      from: "2026-12-18",
+      until: "2027-01-01",
+      purchases: [
+        {
+          ...p,
+          id: "c:3",
+          pending: false,
+          manualCategory: false,
+          category: "A identificar",
+        },
+      ],
+    },
+    "2027-01-01",
+  );
+  assert.deepEqual(
+    next.purchases?.map((x) => [x.id, x.category]),
+    [
+      ["c:2", "Casa"],
+      ["c:3", "Casa"],
+    ],
+  );
+});
+test("uma mensalidade prevista vira agendamento e baixa única, mesmo se a agenda mudar", () => {
+  const jan = "2027-01-02";
+  const due = { ...m, id: "bill", date: "2027-01-06" };
+  const plan = {
+    ...e,
+    status: "Previsto" as const,
+    rule: "series",
+    variableRule: "bill",
+    name: "Curso",
+    date: "2027-01-05",
+  };
+  const step = (
+    state: typeof s,
+    scheduled: (typeof m)[],
+    items: (typeof m)[],
+    day: string,
+  ) =>
+    classify(
+      connect(
+        state,
+        { ...b, snapshot: { ...b.snapshot, scheduled, items, until: day } },
+        day,
+      ),
+      [
+        {
+          code: "bill",
+          category: "Casa",
+          pattern: "^internet$",
+          direction: -1,
+          review: false,
+        },
+      ],
+      {},
+    );
+  const start = step({ ...s, entries: [plan] }, [due], [], jan);
+  assert.equal(start.entries.length, 1);
+  assert.equal(start.entries[0].status, "Agendado");
+  assert.equal(start.entries[0].value, due.value);
+  const refreshed = step(start, [{ ...due, id: "changed" }], [], jan);
+  assert.deepEqual(step(refreshed, [], [], jan).entries, [plan]);
+  const posted = step(refreshed, [], [{ ...due, id: "paid" }], due.date);
+  assert.equal(posted.entries.length, 1);
+  assert.equal(posted.entries[0].status, "Efetivado");
+  assert.equal(posted.entries[0].name, "Curso");
+  assert.equal(posted.entries[0].expected, plan.value);
+});
+test("MCP restringe a origem, o recurso e o conjunto de leituras", () => {
+  const env = { ...process.env };
+  try {
+    Object.assign(process.env, {
+      LARA_MCP_ENABLED: "true",
+      APP_BASE_URL: "https://lara.meganti.com.br",
+      LARA_MCP_CLIENT_ID: "https://chatgpt.com/oauth/client.json",
+      LARA_MCP_REDIRECT:
+        "https://chatgpt.com/connector_platform_oauth_redirect",
+    });
+    const p = new URLSearchParams({
+      client_id: process.env.LARA_MCP_CLIENT_ID!,
+      redirect_uri: process.env.LARA_MCP_REDIRECT!,
+      resource: "https://lara.meganti.com.br/mcp",
+      scope: "saldo projecao custos",
+      code_challenge_method: "S256",
+      code_challenge: challenge("a".repeat(44)),
+      state: "teste",
+      response_type: "code",
+    });
+    assert.equal(authorize(p).scope, "saldo projecao custos");
+    for (const [k, v] of [
+      ["scope", "saldo editar"],
+      ["redirect_uri", "https://chatgpt.com/other"],
+      ["resource", "https://example.org"],
+      ["client_id", "https://example.org/oauth/client.json"],
+    ]) {
+      const copy = new URLSearchParams(p);
+      copy.set(k, v);
+      assert.throws(() => authorize(copy));
+    }
+  } finally {
+    process.env = env;
+  }
+});
+test("monitor detecta subconta desatualizada e recuperação, sem repetir eventos", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`create schema lara;
+  create table lara.book(owner_id text,payload jsonb,created_at timestamptz default now());
+  create table lara.incidents(id serial primary key,owner_id text,bank text,resolved_at timestamptz);
+  create unique index single_incident on lara.incidents(owner_id,bank) where resolved_at is null;
+  create table lara.outbox(owner_id text,event_id text unique,kind text);
+  create table lara.access_checks(issued_at timestamptz);
+  create table lara.personal_connections(bank text);
+  create table lara.visible_accounts(bank text,account text,checked_at timestamptz);
+  insert into lara.book(owner_id,payload) values('demo',jsonb_build_object('entries','[]'::jsonb,'log','[]'::jsonb,'accounts',jsonb_build_array(jsonb_build_object('external','a','checked',now()),jsonb_build_object('external','b','checked',now()))));
+  insert into lara.personal_connections values('bank');
+  insert into lara.visible_accounts values ('bank','a',now()),('bank','b',now()-interval '2 days');`);
+    await db.exec(
+      readFileSync(
+        "supabase/migrations/20261221211500_book_health.sql",
+        "utf8",
+      ),
+    );
+    await db.exec(
+      "select lara.monitor();select lara.monitor();update lara.visible_accounts set checked_at=now();select lara.monitor();select lara.monitor()",
+    );
+    assert.deepEqual(
+      (await db.query("select kind from lara.outbox order by event_id")).rows,
+      [{ kind: "bank_delayed" }, { kind: "bank_recovered" }],
+    );
+    await assert.rejects(db.exec("update lara.book set payload='{}'::jsonb"));
+  } finally {
+    await db.close();
+  }
+});
+import { settleParts } from "../supabase/functions/access-check/classify";
+test("pagamento dividido ou agrupado preserva extrato, evita duplicidade e exige soma exata", () => {
+  const payment = (id: string, value: number): Entry => ({
+    ...e,
+    id,
+    value,
+    status: "Efetivado",
+    original: { ...m, id, value },
+    ref: id,
+    review: true,
+    category: "A identificar",
+  });
+  const first = payment("first", -4000),
+    second = payment("second", -6000);
+  const run = (...entries: Entry[]) => settleParts({ ...s, entries });
+  const split = run(e, first, second);
+  assert.equal(split.entries.length, 2);
+  assert.deepEqual(
+    split.entries.map((x) => x.original?.value),
+    [-4000, -6000],
+  );
+  assert.deepEqual(settleParts(split), split);
+  const grouped = run(
+    { ...e, value: -1000 },
+    { ...e, id: "b", value: -3000 },
+    first,
+  );
+  assert.equal(grouped.entries.length, 1);
+  assert.equal(grouped.entries[0].parts?.length, 2);
+  assert.equal(run(e, first, payment("short", -5900)).entries.length, 3);
+  assert.equal(
+    run(e, first, { ...second, manualCategory: true }).entries.length,
+    3,
+  );
+  assert.equal(
+    run(e, first, { ...second, account: "different" }).entries.length,
+    3,
+  );
+});

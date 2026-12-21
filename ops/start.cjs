@@ -17,7 +17,7 @@ process.argv = [
   "next",
   "start",
   "--hostname",
-  "127.0.0.1",
+  process.env.LARA_PROXY_NETWORK === "true" ? "0.0.0.0" : "127.0.0.1",
   "--port",
   "3187",
 ];

@@ -222,7 +222,15 @@ export function Portfolio({ s, change, hidden, today }: Props) {
               ),
             ].map((g) => (
               <details key={g} open>
-                <summary>{g}</summary>
+                <summary>
+                  {g} ·{" "}
+                  {fmt(
+                    assets
+                      .filter((a) => a.currency === c && a.group === g)
+                      .reduce((sum, a) => sum + a.value, 0),
+                    c,
+                  )}
+                </summary>
                 {assets
                   .filter((a) => a.currency === c && a.group === g)
                   .map((a) => (
@@ -253,7 +261,16 @@ export function Portfolio({ s, change, hidden, today }: Props) {
                         }
                       }}
                     >
-                      {a.name} · {a.date}
+                      <span>
+                        {a.name} · {a.date.split("-").reverse().join("/")}
+                        {a.netValue != null && (
+                          <small>
+                            {" "}
+                            · Bruto {fmt(a.value, c)} · Líquido{" "}
+                            {fmt(a.netValue, c)}
+                          </small>
+                        )}
+                      </span>
                       <input name="alias" required defaultValue={a.alias} />
                       {!hidden && (
                         <>

@@ -11,7 +11,7 @@ export async function GET(req: NextRequest) {
         { status: 401 },
       );
     return new Response(
-      `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Lara</title><h1>Autorizar o ChatGPT?</h1><p>Permitir consulta de ${scope} por 15 minutos. O ChatGPT receberá os valores da consulta.</p><form method="post"><button name="approval" value="yes">Permitir leitura</button></form><a href="/">Cancelar</a></html>`,
+      `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Lara</title><h1>Autorizar o ChatGPT?</h1><p>Permitir consulta de ${scope.split(" ").join(", ")} por 15 minutos. O ChatGPT receberá os valores da consulta.</p><form method="post"><button name="approval" value="yes">Permitir leitura</button><button name="approval" value="no">Cancelar</button></form></html>`,
       {
         headers: {
           "Content-Type": "text/html; charset=utf-8",
@@ -27,11 +27,14 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const p = authorize(req.nextUrl.searchParams);
-    if (
-      req.headers.get("origin") !== origin ||
-      (await req.formData()).get("approval") !== "yes"
-    )
-      throw Error();
+    if (req.headers.get("origin") !== origin) throw Error();
+    const url = new URL(p.redirect);
+    url.searchParams.set("iss", origin);
+    url.searchParams.set("state", p.state);
+    if ((await req.formData()).get("approval") !== "yes") {
+      url.searchParams.set("error", "access_denied");
+      return Response.redirect(url, 303);
+    }
     const code = random();
     if (
       !(
@@ -44,7 +47,6 @@ export async function POST(req: NextRequest) {
       ).ok
     )
       throw Error();
-    const url = new URL(p.redirect);
     url.searchParams.set("code", code);
     url.searchParams.set("state", p.state);
     return Response.redirect(url, 303);
