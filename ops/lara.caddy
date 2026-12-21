@@ -1,4 +1,4 @@
-lara.meganti.com.br {
+lara.example.invalid {
     header {
         >Cache-Control "private, no-store"
         X-Robots-Tag "noindex, nofollow"
@@ -9,5 +9,5 @@ lara.meganti.com.br {
     request_body {
         max_size 4MB
     }
-    reverse_proxy lara-r7:3187
+    reverse_proxy lara-web:3187
 }

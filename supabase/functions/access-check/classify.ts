@@ -119,7 +119,7 @@ export function classify(
             e.expected != null &&
             e.value !== e.expected),
         evidence: r.evidence || "Regra pessoal",
-        excludedCost: ["pension", "xp-apply"].includes(r.code),
+        excludedCost: ["pension", "investment"].includes(r.code),
         documents: r.documents || [],
       };
     })
@@ -130,20 +130,7 @@ export function classify(
     const label = (c: string) => ({ ...p, category: add(c) });
     if (p.value < 0 && /^pagamento debito automatico/.test(n))
       return label("Fatura");
-    if (
-      /spotify|netflix|youtubepremium|amazon prime canais|ad free for pri|clube livelo|melimais|ifood club/.test(
-        n,
-      )
-    )
-      return label("Assinaturas");
-    if (/hair stylis/.test(n)) return label("Cuidados pessoais");
-    if (/petz |petiexpress/.test(n)) return label("Pets");
-    if (/sohojoias/.test(n)) return label("Acessórios");
-    if (/amazonmktplc|mercadolivre/.test(n)) return label("Compras online");
-    if (/tagitau/.test(n)) return label("Transporte");
-    if (/mcp|apple com bill/.test(n)) return label("Serviços digitais");
-    if (/unifique/.test(n)) return label("Casa");
-    if (/liv independencia/.test(n)) return label("Livros");
+    // Prefer generic provider categories over installation-specific merchants.
     if (p.category !== "A identificar") return p;
     const inferred = mapping[p.hint || ""];
     if (inferred && inferred !== "A identificar") return label(inferred);

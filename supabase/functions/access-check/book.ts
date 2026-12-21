@@ -102,7 +102,7 @@ export async function book(sql: any, owner: string, data: any) {
         staged:
           await db`select bank,account,checked_at,snapshot from lara.visible_accounts order by bank,account`,
         services: await db`select provider,case
-             when provider in ('dax','chatgpt_mcp') and not enabled then 'pending' when provider='chatgpt_mcp' and enabled then
+             when provider in ('whatsapp','chatgpt_mcp') and not enabled then 'pending' when provider='chatgpt_mcp' and enabled then
                case when exists(select 1 from lara.mcp_grants where owner_id=${owner} and revoked_at is null and token_until>now()) then 'connected'
                     when exists(select 1 from lara.mcp_grants where owner_id=${owner} and token_until is not null) then 'expired'
                     else 'awaiting_consent' end

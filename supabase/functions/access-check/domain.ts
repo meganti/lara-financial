@@ -90,18 +90,18 @@ export type State = {
   purchases?: Purchase[];
 };
 export function demo(today: string): State {
-  const name = "Itaú PF",
+  const name = "Conta principal",
     since = add(today, -25);
   const accounts = [
     { name, currency: "BRL", opening: 740000, balance: 680000, since },
     {
-      name: "Nubank",
+      name: "Conta reserva",
       currency: "BRL",
       opening: 200000,
       balance: 200000,
       since,
     },
-    { name: "Wise", currency: "USD", opening: 200000, balance: 200000, since },
+    { name: "Conta internacional", currency: "USD", opening: 200000, balance: 200000, since },
   ];
   const entries: Entry[] = [];
   function row(
@@ -128,14 +128,14 @@ export function demo(today: string): State {
   }
   row(-7, "Mercado", -85000, "Alimentação", "Efetivado");
   row(-2, "Pix recebido", 25000, "A identificar", "Efetivado", true);
-  row(0, "Treino semanal", -30000, "Saúde", "Manual");
+  row(0, "Aula semanal", -30000, "Saúde", "Manual");
   row(3, "Serviço doméstico", -50000, "Casa", "Manual");
   row(5, "Aluguel", -320000, "Moradia", "Manual");
-  row(8, "Fatura Black", -400000, "Fatura", "Automático");
+  row(8, "Fatura A", -400000, "Fatura", "Automático");
   row(10, "Internet", -35000, "Casa", "Agendado");
   row(16, "Contrato mensal", 600000, "Trabalho", "Previsto");
   row(26, "Seguro anual", -100000, "Seguros", "Automático");
-  row(11, "Fatura Azul", -100000, "Fatura", "Automático", false, "Nubank");
+  row(11, "Fatura B", -100000, "Fatura", "Automático", false, "Conta reserva");
   return {
     accounts,
     primary: name,
@@ -152,7 +152,7 @@ export function demo(today: string): State {
       "Trabalho",
       "A identificar",
     ],
-    alias: "Previdência familiar",
+    alias: "Plano de exemplo",
     log: [],
   };
 }

@@ -27,8 +27,8 @@ export function Setup({
         Confira com o extrato anterior antes de confiar na projeção.
       </p>
       <p>
-        A Wise mantém uma subconta por moeda. Na XP, apenas a conta pessoal
-        identificada entra no fluxo.
+        Confira a titularidade antes de incluir uma conta. Cada moeda tem
+        saldo próprio.
       </p>
       {staged.map((b) => (
         <div key={b.account} className="listline">

@@ -80,7 +80,7 @@ async function google(req: Request) {
     ![
       "http://127.0.0.1:3187",
       "http://localhost:3000",
-      "https://lara.meganti.com.br",
+      "https://lara.example.invalid",
     ].includes(base) ||
     !["login", "connect"].includes(data.action)
   )
@@ -251,14 +251,13 @@ Deno.serve(async (req) => {
           });
         }
         if (action === "onboard") {
+          const connections =
+            await sql`select bank from lara.personal_connections order by bank`;
           const results = [];
-          for (const bank of ["Nubank", "Mercado Pago", "Wise"])
+          for (const { bank } of connections)
             results.push(await sync(sql, bank));
           return reply(200, { results });
         }
-        if (action === "syncItau") return reply(200, await sync(sql, "Itaú"));
-        if (/^refresh(Nubank|Wise|Mercado Pago|XP Banking)$/.test(action))
-          return reply(200, await sync(sql, action.slice(7)));
         if (/^stage(ITAU|NUBANK|WISE|XP|MERCADOPAGO)$/.test(action)) {
           const [result] = await coverage(sql, true, action.slice(5));
           return reply(200, {

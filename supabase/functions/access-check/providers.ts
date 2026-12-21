@@ -178,7 +178,7 @@ export async function coverage(
                 ),
               ),
           );
-        // An account under power of attorney shares the connector. No unverified XP statement is requested.
+        // Only request a statement for an explicitly authorized account.
         if (name === "XP Banking" && allowed.length !== 1)
           return { bank: name, blocked: true };
         const accounts = allowed.filter((x: any) => x.type === "BANK");

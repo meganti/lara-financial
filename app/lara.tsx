@@ -44,7 +44,7 @@ const integrationNames: Record<string, string> = {
   openai: "OpenAI",
   chatgpt_mcp: "ChatGPT",
   open_finance: "Open Finance",
-  dax: "WhatsApp",
+  whatsapp: "WhatsApp",
   monitor: "Monitor de sincronização",
 };
 const serviceState: Record<string, string> = {
@@ -593,7 +593,7 @@ export default function Lara({
           })}
         </nav>
         <footer>
-          <strong>Marco</strong>
+          <strong>Minha conta</strong>
           <p>
             {live
               ? busy
@@ -1175,7 +1175,7 @@ export default function Lara({
               <button>Salvar nome</button>
             </form>
             {[
-              [state.alias, "Sparta prev advisory", "Previdência", 6000000],
+              [state.alias, "Fundo de exemplo", "Previdência", 6000000],
               ["Reserva", "CDB", "Renda fixa", 4000000],
               ["Fundo global", "ETF", "Renda variável", 1500000],
             ].map(([n, s, c, v]) => (
@@ -1319,9 +1319,9 @@ export default function Lara({
             ))}
             <p>
               {services.some(
-                (x) => x.provider === "dax" && x.status === "verified",
+                (x) => x.provider === "whatsapp" && x.status === "verified",
               )
-                ? "Alertas pelo WhatsApp da Dax. Os avisos omitem valores e favorecidos."
+                ? "Alertas pelo WhatsApp. Os avisos omitem valores e favorecidos."
                 : "Alertas de WhatsApp indisponíveis."}
             </p>
             <a href="/connections/google">Renovar autorização Google</a>

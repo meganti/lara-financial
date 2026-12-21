@@ -5,6 +5,7 @@ Requires=docker.service
 
 [Service]
 Type=oneshot
+EnvironmentFile=/etc/lara/finance.env
 ExecStart=/bin/bash /opt/lara/finance.sh
 TimeoutStartSec=13min
 NoNewPrivileges=yes

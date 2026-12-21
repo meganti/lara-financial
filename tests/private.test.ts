@@ -639,7 +639,7 @@ test("MCP restringe a origem, o recurso e o conjunto de leituras", () => {
   try {
     Object.assign(process.env, {
       LARA_MCP_ENABLED: "true",
-      APP_BASE_URL: "https://lara.meganti.com.br",
+      APP_BASE_URL: "https://lara.example.invalid",
       LARA_MCP_CLIENT_ID: "https://chatgpt.com/oauth/client.json",
       LARA_MCP_REDIRECT:
         "https://chatgpt.com/connector_platform_oauth_redirect",
@@ -647,7 +647,7 @@ test("MCP restringe a origem, o recurso e o conjunto de leituras", () => {
     const p = new URLSearchParams({
       client_id: process.env.LARA_MCP_CLIENT_ID!,
       redirect_uri: process.env.LARA_MCP_REDIRECT!,
-      resource: "https://lara.meganti.com.br/mcp",
+      resource: "https://lara.example.invalid/mcp",
       scope: "saldo projecao custos",
       code_challenge_method: "S256",
       code_challenge: challenge("a".repeat(44)),
@@ -746,11 +746,11 @@ test("catálogo MCP não precisa de conta e todas as consultas exigem OAuth", as
   try {
     Object.assign(process.env, {
       LARA_MCP_ENABLED: "true",
-      APP_BASE_URL: "https://lara.meganti.com.br",
+      APP_BASE_URL: "https://lara.example.invalid",
     });
     const invoke = (method: string, params: object = {}) =>
       POST(
-        new Request("https://lara.meganti.com.br/mcp", {
+        new Request("https://lara.example.invalid/mcp", {
           method: "POST",
           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
         }),
@@ -798,10 +798,10 @@ test("aviso só vincula beneficiário, valor e data únicos sem substituir decis
     ...e,
     status: "Efetivado" as const,
     ref: "test",
-    account: "Itaú · demo",
+    account: s.accounts[0].name,
     category: "A identificar",
     value: 12300,
-    original: { ...m, name: "Entrada AMIL Assistência Médica", value: 12300 },
+    original: { ...m, name: "Crédito Operadora Exemplo", value: 12300 },
   };
   const proof = {
     kind: "refund" as const,
@@ -810,7 +810,17 @@ test("aviso só vincula beneficiário, valor e data únicos sem substituir decis
     reference: "example",
   };
   const run = (rows: Entry[]) =>
-    attachProofs({ ...s, entries: rows }, [proof]).entries;
+    attachProofs({ ...s, entries: rows }, [proof], {
+      refund: {
+        sender: "demo@example.invalid",
+        subject: "Exemplo",
+        prefix: "Crédito Operadora Exemplo",
+      },
+    }).entries;
+  assert.equal(
+    attachProofs({ ...s, entries: [x] }, [proof]).entries[0].category,
+    "A identificar",
+  );
   assert.equal(run([x])[0].category, "Reembolso de saúde");
   assert.equal(run([x, { ...x, id: "other" }])[0].category, "A identificar");
   assert.equal(
@@ -893,22 +903,62 @@ test("consultas locais funcionam sem reserva de IA ou chamada externa", async ()
 });
 
 test("agenda semanal distingue presentes e repõe a previsão ao cancelar", () => {
-  const plans: Entry[] = ["2026-12-28", "2027-01-04"].map(date => ({
-    ...e, date, id: date, name: "Serviço", status: "Manual", value: -5000,
-    rule: "weekly", variableRule: "service", matchDays: 2, exactValue: true,
+  const plans: Entry[] = ["2026-12-28", "2027-01-04"].map((date) => ({
+    ...e,
+    date,
+    id: date,
+    name: "Serviço",
+    status: "Manual",
+    value: -5000,
+    rule: "weekly",
+    variableRule: "service",
+    matchDays: 2,
+    exactValue: true,
   }));
-  const run = (entries: Entry[]) => classify({ ...s, entries }, [{
-    code: "service", pattern: "^internet$", direction: -1, review: false, category: "Casa",
-  }], {});
+  const run = (entries: Entry[]) =>
+    classify(
+      { ...s, entries },
+      [
+        {
+          code: "service",
+          pattern: "^internet$",
+          direction: -1,
+          review: false,
+          category: "Casa",
+        },
+      ],
+      {},
+    );
   const movement = { ...m, date: "2026-12-29", value: -5000 };
   const step = (entries: Entry[], scheduled: (typeof m)[]) =>
-    run(connect({ ...s, entries }, { ...b, snapshot: { ...b.snapshot, scheduled, items: [] } }, today).entries);
+    run(
+      connect(
+        { ...s, entries },
+        { ...b, snapshot: { ...b.snapshot, scheduled, items: [] } },
+        today,
+      ).entries,
+    );
   const scheduled = step(plans, [movement]);
   assert.equal(scheduled.entries.length, 2);
-  assert.equal(scheduled.entries.find(x => x.scheduled)?.forecast?.id, plans[0].id);
-  assert.deepEqual(step(scheduled.entries, []).entries.sort((a,b) => a.date.localeCompare(b.date)), plans);
+  assert.equal(
+    scheduled.entries.find((x) => x.scheduled)?.forecast?.id,
+    plans[0].id,
+  );
+  assert.deepEqual(
+    step(scheduled.entries, []).entries.sort((a, b) =>
+      a.date.localeCompare(b.date),
+    ),
+    plans,
+  );
   assert.equal(step(plans, [{ ...movement, value: -7000 }]).entries.length, 3);
-  assert.equal(step(plans, [{ ...movement, date: "2027-01-01" }]).entries.length, 3);
-  const auto = { ...plans[0], status: "Automático" as const, exactValue: false };
+  assert.equal(
+    step(plans, [{ ...movement, date: "2027-01-01" }]).entries.length,
+    3,
+  );
+  const auto = {
+    ...plans[0],
+    status: "Automático" as const,
+    exactValue: false,
+  };
   assert.equal(step([auto], [{ ...movement, value: -7000 }]).entries.length, 1);
 });

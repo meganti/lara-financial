@@ -48,7 +48,7 @@ export async function sync(sql: any, bank: string, products = false) {
   }
   for (const row of (products ? [] : rows) as Stage[]) {
     if (row.snapshot.until !== today) continue;
-    if (!s.accounts.length && bank !== "Itaú") continue;
+    if (!s.accounts.length) continue;
     if (
       !s.accounts.some((a) => a.external === row.account) &&
       rows.filter((r: Stage) => r.snapshot.currency === row.snapshot.currency)
@@ -152,10 +152,10 @@ export async function routine(sql: any) {
       }).format(new Date()),
     );
   const slots: [string, number][] = [
-    ["financeiro", 8],
-    ["financeiro", 20],
+    ["financeiro", 9],
+    ["financeiro", 18],
     ["tributos", 9],
-    ["assinaturas", 20],
+    ["assinaturas", 18],
   ];
   if (new Date(day + "T12:00Z").getUTCDay() === 1) slots.push(["seguros", 9]);
   const state: State = last.payload;

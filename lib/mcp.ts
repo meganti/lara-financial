@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-export const origin = "https://lara.meganti.com.br",
+export const origin = "https://lara.example.invalid",
   resource = origin + "/mcp";
 export const scopes = ["saldo", "projecao", "custos"];
 export const random = () => randomBytes(32).toString("base64url");

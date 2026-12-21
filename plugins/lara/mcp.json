@@ -3,7 +3,7 @@
   "mcpServers": {
     "lara": {
       "type": "streamable-http",
-      "url": "https://lara.meganti.com.br/mcp",
+      "url": "https://lara.example.invalid/mcp",
       "extensions": {
         "com.openai": {
           "auth": {

@@ -9,13 +9,12 @@ export function due(now: Date) {
       }).format(now),
     );
   const slots: [string, number][] = [
-    ["financeiro", 8],
+    ["financeiro", 9],
     ["tributos", 9],
-    ["financeiro", 20],
-    ["assinaturas", 20],
+    ["financeiro", 18],
+    ["assinaturas", 18],
   ];
   if (new Date(day + "T12:00Z").getUTCDay() === 1) slots.push(["seguros", 9]);
-  if (day === "2027-11-20") slots.push(["revisao-contratual", 9]);
   return slots
     .filter(([, h]) => h <= hour)
     .map(([routine, slot]) => ({ routine, slot, day }));

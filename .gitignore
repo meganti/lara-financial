@@ -9,3 +9,21 @@ test-results/
 
 next-env.d.ts
 supabase/.temp/
+
+# Private deployment files and local exports
+*.pgpass
+*.pem
+*.key
+*.p12
+*.crt
+*.ofx
+*.qif
+*.csv
+*.dump
+*.bak
+*.log
+*.zip
+.private/
+private/
+backups/
+supabase/.branches/

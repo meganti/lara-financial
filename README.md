@@ -7,16 +7,16 @@ A Lara mostra quando uma conta pode ficar negativa, organiza pagamentos recorren
 | Experimentar a interface | [Demonstração local](#demonstração-local) com dados fictícios, sem credenciais |
 | Organizar minhas finanças | [Instalação privada](docs/Instalacao.md) com Google, Supabase e contas manuais ou OFX |
 | Conectar provedores e publicar em outro domínio | [Integrações e hospedagem](docs/Instalacao.md#integrações-opcionais) |
-| Manter o ambiente original | [Operação](docs/Operacao.md) e [homologação](docs/Homologacao.md) |
+| Operar minha instalação | [Operação](docs/Operacao.md) e [homologação](docs/Homologacao.md) |
 
-Cada instalação privada atende **um único titular**. O acesso ao repositório permite copiar o código. Cada pessoa deve usar seu próprio banco de dados e suas próprias credenciais. Os scripts em `ops/` apontam para a infraestrutura original. Não os execute para experimentar a Lara.
+Cada instalação privada atende **um único titular**. O acesso ao repositório permite copiar o código. Cada pessoa deve usar seu próprio banco de dados e suas próprias credenciais. Os scripts em `ops/` são modelos de implantação e exigem configuração própria. Para compartilhar apenas o código atual sem o histórico, use **Code → Download ZIP** no GitHub.
 
 ## Demonstração local
 
-Instale [Git](https://git-scm.com/downloads) e [Node.js](https://nodejs.org/) com npm. Recomenda-se Node.js 24. Se o repositório estiver privado, entre no GitHub com uma conta que tenha acesso e aceite o convite antes de clonar.
+Instale [Git](https://git-scm.com/downloads) e [Node.js](https://nodejs.org/) com npm. Recomenda-se Node.js 24. Em **Code → HTTPS**, copie a URL do repositório e substitua `URL_DO_REPOSITORIO` no comando abaixo.
 
 ```sh
-git clone https://github.com/meganti/lara-financial.git
+git clone URL_DO_REPOSITORIO lara-financial
 cd lara-financial
 npm ci
 ```

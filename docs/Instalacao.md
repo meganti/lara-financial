@@ -6,7 +6,7 @@ Este guia leva de um clone limpo a uma instalação individual com login Google 
 
 Use um computador com Git, Node.js 24, npm e a [CLI do Supabase](https://supabase.com/docs/guides/local-development/cli/getting-started). Clone o repositório e execute `npm ci` como no README. Pare a demonstração. Use uma pasta separada e um projeto Supabase novo por titular.
 
-O repositório contém a configuração de uma instalação existente. **Não rode os scripts de implantação em `ops/` sem adaptá-los.** A configuração abaixo funciona em loopback, sem SSH, VPS ou domínio público. Não copie arquivos de credenciais nem restaure o banco de outra pessoa.
+Os exemplos de domínio terminam em `.invalid` e não apontam para um serviço real. **Não rode os scripts de implantação em `ops/` sem adaptá-los.** A configuração abaixo funciona em loopback, sem SSH, VPS ou domínio público. Não copie arquivos de credenciais nem restaure o banco de outra pessoa.
 
 ## 2. Criar o banco e a função de acesso
 
@@ -82,7 +82,7 @@ Crie uma pasta privada **fora do repositório**. Restrinja o acesso à conta que
 db.REFERENCIA.supabase.co:5432:postgres:lara_login:SENHA_DO_PERFIL_LARA_LOGIN
 ```
 
-Crie `.env.local` na raiz do clone. Substitua as duas referências e use o caminho absoluto da pasta privada. No Windows, use um caminho como `C:/Users/usuario/lara-private`.
+Crie `.env.local` na raiz do clone. Substitua as duas referências e use o caminho absoluto da pasta privada. No Windows, use um caminho como `C:/lara-private`.
 
 ```dotenv
 LARA_DEMO=false
@@ -115,22 +115,22 @@ Entre em [http://127.0.0.1:3187](http://127.0.0.1:3187) e clique em **Entrar com
 
 ## Integrações opcionais
 
-Cada integração exige credenciais e configuração da própria pessoa. Os scripts e filtros existentes descrevem a instalação original. Não há configuração automática de terceiros a partir do clone.
+Cada integração exige credenciais e configuração da própria pessoa. O código inclui adaptadores de exemplo. Não há configuração automática de terceiros a partir do clone.
 
 | Recurso | Como preparar |
 | --- | --- |
 | Open Finance | Conecte as instituições no MCP.ai. Use os nomes do Vault `LARA_MCP_AI_ITAU`, `LARA_MCP_AI_NUBANK`, `LARA_MCP_AI_MERCADOPAGO`, `LARA_MCP_AI_WISE` e `LARA_MCP_AI_XP` apenas para provedores contratados. Cadastre em `lara.personal_connections` o nome exato de [providers.ts](../supabase/functions/access-check/providers.ts) e o UUID do item. Confira a titularidade antes de sincronizar. Para a XP, defina `allowed_account` e autorize posições individuais em `lara.verified_positions`. |
-| Rotinas bancárias | Adapte projeto, caminhos, instituições e horários em [finance.sh](../ops/finance.sh) e nos arquivos de serviço e timer. O processo usa `finance.pgpass` com o perfil `lara_finance` e sua senha própria, além de `anon` e `ca.crt`. Valide uma execução e as contas retornadas antes de ativar o timer. |
-| IA | Guarde a chave do seu projeto em `LARA_OPENAI_API_KEY` no Vault. Revise `lara.ai_budget` antes de usar consultas pagas. O limite inicial é de 10.000 centavos de dólar por mês. O perfil `lara_ai` é usado no preparo das regras. |
-| Comprovantes | Cadastre também o retorno `/connections/google/callback` na mesma origem. Ative as APIs do Gmail e Drive e autorize a leitura pela Lara. Revise os remetentes de [proofs.ts](../supabase/functions/access-check/proofs.ts) e cadastre suas regras. Os exemplos de remetentes podem não servir ao seu caso. |
-| WhatsApp | Requer uma ponte própria, como n8n, a função `alert-claim`, destinatário e remetente próprios. A migração de entrega restringe o domínio do webhook. Adapte a restrição por nova migração antes de cadastrar `LARA_ALERT_HOOK` e `LARA_ALERT_TARGET` no Vault e habilitar `dax`. O fluxo externo não está incluído no clone. |
+| Rotinas bancárias | Adapte projeto, caminhos, instituições e horários em [finance.sh](../ops/finance.sh) e nos arquivos de serviço e timer. O processo usa `finance.pgpass` com o perfil `lara_finance` e sua senha própria, além de `anon` e `ca.crt`. Selecione a primeira conta em **Contas** depois da coleta. Valide uma execução e as contas retornadas antes de ativar o timer. |
+| IA | Guarde a chave do seu projeto em `LARA_OPENAI_API_KEY` no Vault. Revise `lara.ai_budget` antes de usar consultas pagas. Configure o limite mensal em centavos de dólar. O perfil `lara_ai` é usado no preparo das regras. |
+| Comprovantes | Cadastre também o retorno `/connections/google/callback` na mesma origem. Ative as APIs do Gmail e Drive e autorize a leitura pela Lara. A descoberta vem desativada. Na sua cópia privada configure `formats` em [proofs.ts](../supabase/functions/access-check/proofs.ts) com remetente, assunto e prefixo bancário específicos para cada tipo de documento. Não publique os dados usados para a conciliação. |
+| WhatsApp | Requer uma ponte própria, como n8n, a função `alert-claim`, destinatário e remetente próprios. A migração de entrega restringe o domínio do webhook. Adapte a restrição por nova migração antes de cadastrar `LARA_ALERT_HOOK` e `LARA_ALERT_TARGET` no Vault e habilitar `whatsapp`. O fluxo externo não está incluído no clone. |
 | ChatGPT | Adapte a origem em [lib/mcp.ts](../lib/mcp.ts) e [mcp.json](../plugins/lara/mcp.json). Configure `LARA_MCP_CLIENT_ID`, `LARA_MCP_REDIRECT`, `LARA_MCP_ENABLED=true` e habilite `chatgpt_mcp` em `lara.integrations`. Verifique o consentimento de leitura e a recusa de consultas sem token. |
 
 ## Publicação em domínio próprio
 
 Use uma origem HTTPS própria. Substitua a origem de produção nas listas de [lib/auth.ts](../lib/auth.ts) e [access-check/index.ts](../supabase/functions/access-check/index.ts). Atualize `APP_BASE_URL`, os retornos do Google e os testes que usam a origem anterior. Republique a função e recompile a aplicação. Trocar só o arquivo de ambiente não basta.
 
-Para usar Docker, adapte [build.sh](../ops/build.sh), [private-web.sh](../ops/private-web.sh) e [lara.caddy](../ops/lara.caddy) **antes** de executar qualquer script. Revise destino SSH, caminhos, projeto Supabase, redes, nomes das imagens e contêineres, certificados e opções de MCP. Os arquivos de entrada do contêiner ficam em `/input` e o processo os copia para `/run/lara`. Mantenha a demonstração desativada. Confira em uma janela anônima se o site exige login e teste o acesso com o titular antes de inserir dados.
+Para usar Docker, adapte [build.sh](../ops/build.sh), [private-web.sh](../ops/private-web.sh) e [lara.caddy](../ops/lara.caddy) **antes** de executar qualquer script. Revise destino SSH, caminhos, projeto Supabase, redes, nomes das imagens e contêineres, certificados e opções de MCP. Veja os [parâmetros exigidos](Operacao.md). Os arquivos de entrada do contêiner ficam em `/input` e o processo os copia para `/run/lara`. Mantenha a demonstração desativada. Confira em uma janela anônima se o site exige login e teste o acesso com o titular antes de inserir dados.
 
 ## Se algo falhar
 

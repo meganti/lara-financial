@@ -7,16 +7,9 @@ type Proof = {
   amount: number | string;
   reference: string;
 };
-const formats: Record<Kind, { sender: string; subject: string }> = {
-  refund: {
-    sender: "no-reply@amil.com.br",
-    subject: "Retorno de Análise de Reembolso",
-  },
-  condo: {
-    sender: "naoresponda@alianca-rs.com.br",
-    subject: "E-boleto - Aliança Administradora",
-  },
-};
+// Configure approved message sources and bank descriptors per installation.
+type Source = { sender: string; subject: string; prefix: string };
+const formats: Partial<Record<Kind, Source>> = {};
 const normalize = (v: string) =>
   v
     .normalize("NFD")
@@ -49,31 +42,33 @@ export function extractProof(kind: Kind, html: string) {
     return null;
   }
 }
-export function attachProofs(s: State, proofs: Proof[]): State {
+export function attachProofs(
+  s: State,
+  proofs: Proof[],
+  sources = formats,
+): State {
   const candidates = s.entries.map((e) => {
     if (
       e.status !== "Efetivado" ||
       !e.ref ||
       !e.original ||
-      !e.account.startsWith("Itaú · ") ||
+      !s.accounts.some((a) => a.name === e.account && a.currency === "BRL") ||
       e.original.value !== e.value ||
       e.original.date !== e.date
     )
       return [];
     const n = normalize(e.original.name);
-    return proofs.filter(
-      (p) =>
+    return proofs.filter((p) => {
+      const prefix = normalize(sources[p.kind]?.prefix || "");
+      if (!prefix || !(n === prefix || n.startsWith(prefix + " ")))
+        return false;
+      return (
         Math.abs(e.value) === Number(p.amount) &&
         (p.kind === "refund"
-          ? e.value > 0 &&
-            /^entrada amil assistencia medica/.test(n) &&
-            e.date === p.day
-          : e.value < 0 &&
-            /alianca assessoria (e )?administracao|^debito automatico deb autor 026 pess/.test(
-              n,
-            ) &&
-            [p.day, add(p.day, 1)].includes(e.date)),
-    );
+          ? e.value > 0 && e.date === p.day
+          : e.value < 0 && [p.day, add(p.day, 1)].includes(e.date))
+      );
+    });
   });
   const categories = new Set(s.categories);
   const entries = s.entries.map((e, i) => {
@@ -90,8 +85,7 @@ export function attachProofs(s: State, proofs: Proof[]): State {
     if (candidates.filter((list) => list.includes(p)).length !== 1) return e;
     const category = p.kind === "refund" ? "Reembolso de saúde" : "Condomínio";
     if (e.category !== "A identificar" && e.category !== category) return e;
-    const uncertain =
-      p.kind === "condo" && !normalize(e.original!.name).includes("alianca");
+    const uncertain = p.kind === "condo";
     categories.add(category);
     return {
       ...e,
@@ -120,6 +114,7 @@ function parts(part: any): any[] {
   return [part, ...(part.parts || []).flatMap(parts)];
 }
 export async function discover(sql: any) {
+  if (!Object.keys(formats).length) return { found: 0, parsed: 0, failed: 0 };
   const [owner] =
     await sql`select decrypted_secret as sub from vault.decrypted_secrets where name='LARA_GOOGLE_OWNER'`;
   if (!owner?.sub) throw Error();
@@ -141,7 +136,8 @@ export async function discover(sql: any) {
     parsed = 0,
     failed = 0;
   for (const kind of Object.keys(formats) as Kind[]) {
-    const { sender, subject } = formats[kind];
+    const { sender, subject } = formats[kind]!;
+    if (!sender || !subject) continue;
     const params = new URLSearchParams({
       q:
         "newer_than:45d from:" +

@@ -28,10 +28,10 @@ begin
     where dispatch_id=row_.dispatch_id and state='sending' and dispatched_at<now()-interval '2 minutes';
  end loop;
  select decrypted_secret into hook from vault.decrypted_secrets where name='LARA_ALERT_HOOK';
- if hook is null or hook !~ '^https://n8n[.]meganti[.]com[.]br/webhook/lara-events-[a-f0-9-]{36}$' then return; end if;
+ if hook is null or hook !~ '^https://hooks[.]example[.]invalid/webhook/lara-events-[a-f0-9-]{36}$' then return; end if;
  for row_ in select * from lara.outbox o where state='held' and created_at>now()-interval '15 minutes'
  and (kind='probe' or (kind in ('bank_delayed','bank_recovered','negative','difference','manual','tributos','seguros','assinaturas')
- and exists(select 1 from lara.integrations where provider='dax' and enabled)))
+ and exists(select 1 from lara.integrations where provider='whatsapp' and enabled)))
  order by created_at limit 5 for update skip locked loop
     ticket:=encode(extensions.gen_random_bytes(32),'hex');
     update lara.outbox set state='sending',dispatched_at=now(),

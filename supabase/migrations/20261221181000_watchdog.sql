@@ -14,10 +14,9 @@ declare
 begin
  select owner_id into client from lara.book order by created_at desc limit 1;
  if client is null then return; end if;
- boundary := (local_now::date + case when local_now::time >= time '20:25' then interval '20 hours'
+ boundary := (local_now::date + case when local_now::time >= time '18:25' then interval '18 hours'
    when local_now::time >= time '09:25' then interval '9 hours'
-   when local_now::time >= time '08:25' then interval '8 hours'
-   else interval '-4 hours' end) at time zone 'America/Sao_Paulo';
+   else interval '-6 hours' end) at time zone 'America/Sao_Paulo';
  with opened as (
  insert into lara.incidents(owner_id,bank)
  select client,c.bank from lara.personal_connections c

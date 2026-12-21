@@ -7,7 +7,7 @@ export function settings(connect = false) {
   if (
     !base ||
     ![
-      "https://lara.meganti.com.br",
+      "https://lara.example.invalid",
       "http://127.0.0.1:3187",
       "http://localhost:3000",
     ].includes(base)

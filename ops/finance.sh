@@ -1,8 +1,9 @@
 #!/bin/bash
-# Runs on the Lara VPS only. No financial payloads or credentials in logs.
+# Run on a dedicated server. No financial payloads or credentials in logs.
 set -eu -o pipefail
 cd /opt/lara
-project=blxsodnvukmfubnzgygy
+project=${LARA_PROJECT_REF:?Defina LARA_PROJECT_REF}
+[[ $project =~ ^[a-z0-9]+$ ]] || exit 2
 call_finance() {
  local ticket digest response
  ticket=$(openssl rand -hex 32)
@@ -17,7 +18,9 @@ call_finance() {
 }
 if [[ ${1:-} == check ]]; then call_finance routine;exit;fi
 status=0
-for action in stageITAU stageNUBANK stageMERCADOPAGO stageXP stageWISE productsITAU productsNUBANK productsXP; do
+read -r -a actions <<< "${LARA_SYNC_ACTIONS:?Configure as fontes em LARA_SYNC_ACTIONS}"
+for action in "${actions[@]}"; do
+ [[ $action =~ ^(stage|products)(ITAU|NUBANK|MERCADOPAGO|XP|WISE)$ ]] || exit 2
  if ! (set -e;call_finance "$action"); then status=1;fi
  sleep 32
 done

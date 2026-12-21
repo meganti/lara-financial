@@ -2,7 +2,7 @@ delete from lara.integrations where provider='sheets';
 update lara.integrations set status='client_created' where provider='google_login';
 create or replace view lara.runtime_secrets with (security_barrier=true) as
 select name, decrypted_secret as value from vault.decrypted_secrets
-where name in ('LARA_SESSION_SECRET','LARA_GOOGLE_CLIENT_ID','LARA_GOOGLE_CLIENT_SECRET','LARA_GOOGLE_REFRESH_TOKEN','LARA_MCP_AI_ITAU','LARA_MCP_AI_NUBANK','LARA_MCP_AI_WISE','LARA_MCP_AI_XP','LARA_MCP_AI_MERCADOPAGO','LARA_OPENAI_API_KEY','LARA_DAX_TOKEN');
+where name in ('LARA_SESSION_SECRET','LARA_GOOGLE_CLIENT_ID','LARA_GOOGLE_CLIENT_SECRET','LARA_GOOGLE_REFRESH_TOKEN','LARA_MCP_AI_ITAU','LARA_MCP_AI_NUBANK','LARA_MCP_AI_WISE','LARA_MCP_AI_XP','LARA_MCP_AI_MERCADOPAGO','LARA_OPENAI_API_KEY','LARA_WHATSAPP_TOKEN');
 create table if not exists lara.accounts (
  owner_id text not null, id text not null, currency char(3) not null,
  opening_cents bigint not null, opening_date date not null,

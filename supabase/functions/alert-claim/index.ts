@@ -39,7 +39,7 @@ Deno.serve(async (request) => {
       if (event.kind === "probe") return { simulation: true };
       if (!Object.hasOwn(templates, event.kind)) throw Error();
       const [target] =
-        await db`select decrypted_secret as phone from vault.decrypted_secrets where name='LARA_ALERT_TARGET' and exists(select 1 from lara.integrations where provider='dax' and enabled)`;
+        await db`select decrypted_secret as phone from vault.decrypted_secrets where name='LARA_ALERT_TARGET' and exists(select 1 from lara.integrations where provider='whatsapp' and enabled)`;
       if (!/^55[0-9]{11}$/.test(target?.phone)) throw Error();
       return {
         destino: target.phone + "@c.us",

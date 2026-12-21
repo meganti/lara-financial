@@ -37,7 +37,7 @@ test("realizado, projeção, menor saldo e cenário conservador", () => {
       ?.value,
     -255000,
   );
-  assert.equal(series(state, "Nubank", today, today).actual, 200000);
+  assert.equal(series(state, "Conta reserva", today, today).actual, 200000);
 });
 test("vencido afeta a projeção uma vez, sem alterar o extrato", () => {
   const s = demo(today);
