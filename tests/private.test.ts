@@ -398,3 +398,54 @@ test("vincula quitação única, bloqueia par duplicado e não altera saldo", ()
     s.accounts[0].balance,
   );
 });
+
+import { positionValues } from "../supabase/functions/access-check/providers";
+test("posição bruta XP preserva o líquido e não afeta outros bancos", () => {
+  const x = {
+    type: "FIXED_INCOME",
+    status: "ACTIVE",
+    balance: "91.10",
+    amount: "100.00",
+  };
+  assert.deepEqual(positionValues(x, true), { value: 10000, netValue: 9110 });
+  assert.deepEqual(positionValues(x, false), { value: 9110 });
+  assert.deepEqual(positionValues({ ...x, amount: null }, true), {
+    value: 9110,
+  });
+});
+test("previsão variável baixa uma vez por mês mesmo com outro valor e dia", () => {
+  const plan = {
+    ...e,
+    variableRule: "test",
+    rule: "annual",
+    name: "Serviço",
+    date: "2026-12-01",
+  };
+  const paid = s.entries[0];
+  const run = (entries: Entry[]) =>
+    classify(
+      { ...s, entries },
+      [
+        {
+          code: "test",
+          direction: -1,
+          pattern: "^internet$",
+          category: "Casa",
+          review: false,
+        },
+      ],
+      {},
+    ).entries;
+  const rows = run([plan, paid]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].expected, plan.value);
+  assert.equal(rows[0].value, m.value);
+  assert.equal(rows[0].original?.name, m.name);
+  assert.equal(rows[0].review, false);
+  assert.deepEqual(run(rows), rows);
+  assert.equal(
+    run([plan, paid, { ...paid, id: "other", ref: "other" }]).length,
+    3,
+  );
+  assert.equal(run([{ ...plan, date: "2027-01-01" }, paid]).length, 2);
+});

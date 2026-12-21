@@ -48,22 +48,71 @@ export function classify(
   const decisions = s.entries.map(match);
   for (const r of decisions)
     if (r) counts.set(r.code, (counts.get(r.code) || 0) + 1);
-  const entries = s.entries.map((e, i) => {
-    const r = decisions[i];
-    if (!r) return e;
-    const mismatch =
-      r.on_day && r.amount && counts.get(r.code) !== (r.expected_count || 1);
-    if (mismatch)
-      return { ...e, review: true, evidence: "Conferir número de ocorrências" };
-    return {
-      ...e,
-      category: add(r.category),
-      review: r.review || (e.expected != null && e.value !== e.expected),
-      evidence: r.evidence || "Regra pessoal",
-      excludedCost: ["pension", "xp-apply"].includes(r.code),
-      documents: r.documents || [],
-    };
-  });
+  // Only an explicitly configured, unique monthly forecast can be settled.
+  const settled = new Map<Entry, Entry>();
+  for (const plan of s.entries) {
+    if (
+      !plan.variableRule ||
+      plan.status !== "Manual" ||
+      plan.ref ||
+      plan.manualCategory
+    )
+      continue;
+    const sameMonth = (x: Entry) =>
+      x.account === plan.account &&
+      x.date.slice(0, 7) === plan.date.slice(0, 7) &&
+      Math.sign(x.value) === Math.sign(plan.value);
+    const candidates = s.entries.filter(
+      (x, i) =>
+        sameMonth(x) &&
+        x.status === "Efetivado" &&
+        x.ref &&
+        decisions[i]?.code === plan.variableRule &&
+        !decisions[i]?.review,
+    );
+    if (
+      candidates.length === 1 &&
+      !candidates[0].rule &&
+      s.entries.filter(
+        (x) => sameMonth(x) && x.variableRule === plan.variableRule,
+      ).length === 1
+    )
+      settled.set(candidates[0], plan);
+  }
+  const consumed = new Set(settled.values());
+  const entries = s.entries
+    .map((e, i) => {
+      const r = decisions[i];
+      if (!r) return e;
+      const mismatch =
+        r.on_day && r.amount && counts.get(r.code) !== (r.expected_count || 1);
+      if (mismatch)
+        return {
+          ...e,
+          review: true,
+          evidence: "Conferir número de ocorrências",
+        };
+      const plan = settled.get(e);
+      return {
+        ...e,
+        ...(plan && {
+          rule: plan.rule,
+          variableRule: plan.variableRule,
+          name: plan.name,
+          expected: plan.value,
+        }),
+        category: add(r.category),
+        review:
+          r.review ||
+          (e.variableRule !== r.code &&
+            e.expected != null &&
+            e.value !== e.expected),
+        evidence: r.evidence || "Regra pessoal",
+        excludedCost: ["pension", "xp-apply"].includes(r.code),
+        documents: r.documents || [],
+      };
+    })
+    .filter((e) => !consumed.has(e));
   const purchases = s.purchases?.map((p: Purchase) => {
     if (p.manualCategory) return p;
     const n = norm(p.name);

@@ -63,6 +63,7 @@ export type Entry = {
   ref?: string;
   original?: Movement;
   expected?: number;
+  variableRule?: string;
 };
 export type Account = {
   external?: string;

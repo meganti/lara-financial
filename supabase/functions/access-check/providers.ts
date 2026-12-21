@@ -1,4 +1,17 @@
 import { add } from "./domain.ts";
+export function positionValues(x: any, xp: boolean) {
+  const net = minor(x.balance);
+  if (
+    xp &&
+    ["FIXED_INCOME", "MUTUAL_FUND"].includes(x.type) &&
+    decimal(x.amount) &&
+    minor(x.amount) >= net &&
+    net >= 0 &&
+    x.status === "ACTIVE"
+  )
+    return { value: minor(x.amount), netValue: net };
+  return { value: net };
+}
 export async function refresh(sql: any, cfg: Record<string, string>) {
   const [row] =
     await sql`select decrypted_secret as value from vault.decrypted_secrets where name='LARA_GOOGLE_REFRESH_TOKEN'`;
@@ -338,7 +351,7 @@ export async function evidence(
   }
   if (!data.length || data.length > 2000000) throw Error();
   const digest = Array.from(
-    new Uint8Array(await crypto.subtle.digest("SHA-256", data)),
+    new Uint8Array(await crypto.subtle.digest("SHA-256", data.slice())),
     (b) => b.toString(16).padStart(2, "0"),
   ).join("");
   await sql`insert into lara.evidence(owner_id,source,reference,digest,body) values(${owner},${source},${reference},${digest},${data}) on conflict do nothing`;
@@ -404,7 +417,7 @@ async function products(
             a.type ||
             "Outros",
           currency: a.currencyCode,
-          value: minor(a.balance),
+          ...positionValues(a, !!pins),
           date: today,
         })),
       });
