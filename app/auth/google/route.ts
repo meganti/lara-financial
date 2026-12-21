@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { settings } from "../../../lib/auth";
 import { randomBytes, createHash } from "node:crypto";
-export function GET() {
+export async function GET() {
   try {
-    const { client_id, redirect_uri, opts } = settings();
+    const { client_id, redirect_uri, opts } = await settings();
     const [state, nonce, verifier] = [0, 1, 2].map(() =>
       randomBytes(32).toString("base64url"),
     );

@@ -4,7 +4,7 @@ import { jwtVerify } from "jose";
 export async function GET(req: NextRequest) {
   try {
     const { base, client_id, redirect_uri, opts, secret, email, sub } =
-      settings();
+      await settings();
     const [state, nonce, code_verifier] =
       req.cookies.get("lara_login")?.value.split(".") || [];
     const code = req.nextUrl.searchParams.get("code");

@@ -117,6 +117,7 @@ test("migração repetível, unicidade e isolamento de tarefas", async () => {
 });
 test("sessão privada valida identidade configurada e recusa sessão ausente", async () => {
   Object.assign(process.env, {
+    NODE_ENV: "test",
     APP_BASE_URL: "http://localhost:3000",
     GOOGLE_CLIENT_ID: "sample",
     GOOGLE_CLIENT_SECRET: "sample",
@@ -129,4 +130,18 @@ test("sessão privada valida identidade configurada e recusa sessão ausente", a
   assert.equal(await session(token), true);
   process.env.ALLOWED_GOOGLE_SUB = "other";
   assert.equal(await session(token), false);
+});
+import { readLogin } from "../lib/vault";
+test("Vault recusa configuração parcial e não retorna chaves bancárias", () => {
+  const rows = [
+    { name: "LARA_GOOGLE_CLIENT_ID", value: "example" },
+    { name: "LARA_GOOGLE_CLIENT_SECRET", value: "sample" },
+    { name: "LARA_MCP_AI_ITAU", value: "other" },
+  ];
+  assert.throws(() => readLogin(rows));
+  const creds = readLogin([
+    ...rows,
+    { name: "LARA_SESSION_SECRET", value: crypto.randomUUID() },
+  ]);
+  assert.deepEqual(Object.keys(creds).sort(), ["client_id", "key", "secret"]);
 });

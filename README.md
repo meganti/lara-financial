@@ -41,10 +41,14 @@ O teste de navegador usa perfis temporários e grava capturas na pasta ignorada 
 
 ## Infraestrutura em preparação
 
-Copie as variáveis necessárias de .env.example para .env.local sem versionar valores. Para testar autenticação, desative LARA_DEMO, configure o cliente Google com retorno em APP_BASE_URL/auth/google/callback, e-mail verificado, identificador estável permitido e segredo de sessão aleatório de pelo menos 32 caracteres. O acesso autenticado também abre apenas a demonstração. O fluxo real de login depende do cliente e não foi homologado.
+Copie as variáveis necessárias de .env.example para .env.local sem versionar valores. Para testar autenticação, desative LARA_DEMO, configure o cliente Google com retorno em APP_BASE_URL/auth/google/callback, e-mail verificado, identificador estável permitido e conexão TLS exclusiva LARA_AUTH_DATABASE_URL para o papel de login com leitura de lara.web_login no Supabase. O ID, segredo do cliente e a chave de sessão vêm do Vault. O acesso autenticado fica isolado da demonstração e mostra apenas o estado de configuração. O fluxo real de login depende do cliente e não foi homologado.
 
 O banco opcional e o worker são independentes do estado do navegador nesta etapa. Para ambiente descartável, configure POSTGRES_PASSWORD no shell e use docker compose up -d db. Exporte DATABASE_URL para o PostgreSQL de teste na porta 55434, base e usuário lara. Os scripts de banco usam as variáveis do processo. Execute npm run db:migrate e npm run worker -- --once. Para manter o ciclo a cada minuto use npm run worker. O worker grava apenas simulações na fila do titular fictício. A rotina financeira exercita o cálculo de exemplo e as demais registram dependência de adaptador. Não ocorre sincronização externa. Para pausar, interrompa o worker. Para reprocessar de forma isolada, migre uma nova base de teste. Antes de migrar uma base existente, use pg_dump em formato custom e teste pg_restore em outra base.
 
 ## Próximas entregas
 
-Persistência por titular e trilha de revisões, importação completa das seis abas com notas, reconciliação por evidência e testes de paridade. Depois, adaptadores externos em leitura, IA, recorrências versionadas, cartões, documentos, controles complementares, MCP com permissões e rotinas em paralelo. Validar o banco servidor, OAuth, consentimentos, canais e restauração antes de qualquer troca de processo. Não implementar movimentação financeira.
+Persistência por titular e trilha de revisões, carga inicial diretamente dos bancos e cadastro dos compromissos no PostgreSQL, reconciliação por evidência e testes de paridade. Depois, adaptadores externos em leitura, IA, recorrências versionadas, cartões, documentos, controles complementares, MCP com permissões e rotinas em paralelo. Validar o banco servidor, OAuth, consentimentos, canais e restauração antes de qualquer troca de processo. Não implementar movimentação financeira.
+
+## Produção
+
+[Ver plano e condições de ativação](docs/Fases.md). As migrações em supabase/migrations pertencem ao projeto remoto. Não use o script db:migrate de demonstração no Supabase. Os dados da aplicação serão armazenados no PostgreSQL privado, sem dependência de Google Sheets.

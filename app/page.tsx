@@ -15,5 +15,15 @@ export default async function Page() {
         <a href="/auth/google">Entrar com Google</a>
       </main>
     );
+  if (!demo)
+    return (
+      <main>
+        <h1>Lara</h1>
+        <p>
+          Login verificado. Base privada em configuração. Nenhum dado de
+          demonstração será carregado.
+        </p>
+      </main>
+    );
   return <Lara today={localDay()} />;
 }

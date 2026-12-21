@@ -1,16 +1,23 @@
+import { loginFromVault } from "./vault";
 import { SignJWT, jwtVerify, createRemoteJWKSet } from "jose";
 export const keys = createRemoteJWKSet(
   new URL("https://www.googleapis.com/oauth2/v3/certs"),
 );
-export function settings() {
+export async function settings() {
   const {
     APP_BASE_URL: base,
-    GOOGLE_CLIENT_ID: client_id,
-    GOOGLE_CLIENT_SECRET: secret,
+
     ALLOWED_GOOGLE_EMAIL: email,
     ALLOWED_GOOGLE_SUB: sub,
-    SESSION_SECRET: key,
   } = process.env;
+  const { client_id, secret, key } =
+    process.env.NODE_ENV === "test"
+      ? {
+          client_id: process.env.GOOGLE_CLIENT_ID,
+          secret: process.env.GOOGLE_CLIENT_SECRET,
+          key: process.env.SESSION_SECRET,
+        }
+      : await loginFromVault();
   if (
     !base ||
     !client_id ||
@@ -39,7 +46,7 @@ export function settings() {
   };
 }
 export async function sign() {
-  const { key, sub } = settings();
+  const { key, sub } = await settings();
   return new SignJWT({})
     .setProtectedHeader({ alg: "HS256" })
     .setIssuer("lara")
@@ -52,7 +59,7 @@ export async function sign() {
 export async function session(token?: string) {
   if (!token) return false;
   try {
-    const { key, sub } = settings();
+    const { key, sub } = await settings();
     const { payload } = await jwtVerify(token, key, {
       algorithms: ["HS256"],
       issuer: "lara",
