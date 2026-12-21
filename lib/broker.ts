@@ -43,7 +43,7 @@ async function ticket() {
   return raw;
 }
 
-export async function broker(payload: Record<string, string>) {
+export async function broker(payload: Record<string, unknown>) {
   const origin = process.env.LARA_SUPABASE_URL;
   if (!origin || !/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(origin))
     throw Error("Configuração pendente");
@@ -68,6 +68,18 @@ export async function broker(payload: Record<string, string>) {
   if (!res.ok) throw Error("Autenticação não concluída");
   return (await res.json()) as {
     ok?: boolean;
+    answer?: string;
+    scope?: string;
+    documents?: { source: string; received_at: string; digest: string }[];
+    version?: number;
+    book?: import("./domain").State;
+    conflict?: boolean;
+    services?: {
+      provider: string;
+      status: string;
+      last_success: string | null;
+    }[];
+    staged?: import("./domain").Stage[];
     client_id?: string;
     session?: string;
   };

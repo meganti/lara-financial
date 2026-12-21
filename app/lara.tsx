@@ -25,14 +25,35 @@ import {
   demo,
   shift,
   matches,
-  monthly,
+  repeat,
+  pause,
+  reconcile,
+  type Stage,
   cents,
   statuses,
   preview,
 } from "../lib/domain";
 import { readStatement } from "../lib/import";
 import { Categories, Month } from "./filters";
+import { Setup, Portfolio } from "./private";
 import Chart from "./chart";
+const integrationNames: Record<string, string> = {
+  google_login: "Acesso Google",
+  gmail: "Gmail",
+  drive: "Google Drive",
+  openai: "OpenAI",
+  chatgpt_mcp: "ChatGPT",
+  open_finance: "Open Finance",
+  dax: "WhatsApp",
+  monitor: "Monitor de sincronização",
+};
+const serviceState: Record<string, string> = {
+  verified: "Verificado",
+  partial: "Cobertura parcial",
+  pending: "Aguardando ativação",
+  conflict: "Revisar divergência",
+  delayed: "Sincronização atrasada",
+};
 const names = [
   "Home",
   "Fluxo de caixa",
@@ -65,8 +86,31 @@ const cards = [
   ["Lazer", 26000],
 ] as const;
 const key = "lara.local.demo.v2";
-export default function Lara({ today }: { today: string }) {
-  const [state, save] = useState(() => demo(today)),
+export default function Lara({
+  today,
+  initial,
+  version = 0,
+  staged = [],
+  services = [],
+  documents = [],
+}: {
+  today: string;
+  initial?: State;
+  version?: number;
+  staged?: Stage[];
+  documents?: { source: string; digest: string; received_at: string }[];
+  services?: {
+    provider: string;
+    status: string;
+    last_success: string | null;
+  }[];
+}) {
+  const live = !!initial;
+  const [rev, setRev] = useState(version),
+    [busy, lock] = useState(false);
+  const saving = useRef(false);
+
+  const [state, save] = useState(() => initial || demo(today)),
     [ready, setReady] = useState(false),
     [page, setPage] = useState(0),
     [account, setAccount] = useState(state.primary),
@@ -84,6 +128,10 @@ export default function Lara({ today }: { today: string }) {
     [alert, warn] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
+    if (live) {
+      setReady(true);
+      return;
+    }
     try {
       const data = localStorage.getItem(key);
       if (data) {
@@ -98,7 +146,7 @@ export default function Lara({ today }: { today: string }) {
     setReady(true);
   }, []);
   useEffect(() => {
-    if (ready)
+    if (ready && !live)
       try {
         localStorage.setItem(key, JSON.stringify(state));
       } catch {
@@ -110,8 +158,55 @@ export default function Lara({ today }: { today: string }) {
     else dialog.current?.close();
     fail("");
   }, [popup]);
-  const change = (patch: Partial<State>, event: string) =>
-    save({ ...state, ...patch, log: [event, ...state.log].slice(0, 100) });
+  async function change(patch: Partial<State>, event: string, action = "save") {
+    if (saving.current) return;
+    const next = {
+      ...state,
+      ...patch,
+      log: [event, ...state.log].slice(0, 100),
+    };
+    if (!live) {
+      save(next);
+      return;
+    }
+    saving.current = true;
+    lock(true);
+    warn("");
+    try {
+      const r = await fetch("/api/book", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, version: rev, book: next }),
+      });
+      if (r.status === 409) {
+        warn("Outra versão foi salva. Recarregue a página antes de editar.");
+        return;
+      }
+      if (!r.ok) throw Error();
+      setRev((await r.json()).version);
+      if (action === "undo") {
+        location.reload();
+        return;
+      }
+      save(next);
+      if (!state.accounts.length) setAccount(next.primary);
+    } catch {
+      warn("Gravação não confirmada. Recarregue e confira os dados e o login.");
+    } finally {
+      lock(false);
+      saving.current = false;
+    }
+  }
+  const props = { s: state, change, today, hidden };
+  async function request(data: Record<string, string>) {
+    const r = await fetch("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    if (!r.ok) throw Error();
+    return await r.json();
+  }
   function go(i: number) {
     setPage(i);
     showNav(false);
@@ -127,6 +222,15 @@ export default function Lara({ today }: { today: string }) {
     document.querySelector("main")?.scrollTo(0, 0);
   }
   if (!ready) return <main aria-busy="true">Carregando Lara…</main>;
+  if (!state.accounts.length)
+    return (
+      <main className="setup" inert={busy}>
+        <h1>Lara</h1>
+        <p>Escolha a primeira conta para iniciar seu fluxo de caixa.</p>
+        <Setup {...props} staged={staged} />
+        <p role="alert">{alert}</p>
+      </main>
+    );
   const current = state.accounts.find(
     (a) => a.name === (page === 1 ? account : state.primary),
   )!;
@@ -141,14 +245,49 @@ export default function Lara({ today }: { today: string }) {
     page === 0 && safe,
   );
   const min = points.reduce((a, b) => (a.value <= b.value ? a : b));
+  const incomplete = live && !entries.some((x) => x.status !== "Efetivado");
   const first = points.find((p) => p.value < 0);
   const recovery =
     first && points.find((p) => p.date > first.date && p.value >= 0);
   const sorted = [...entries].sort((a, b) => a.date.localeCompare(b.date));
   const manual = state.entries
-    .filter((e) => e.status === "Manual")
+    .filter((e) => e.status === "Manual" && e.value < 0)
     .sort((a, b) => a.date.localeCompare(b.date));
   const review = state.entries.filter((e) => e.review);
+  const cardReview =
+    state.purchases?.filter((p) => p.category === "A identificar") || [];
+  const countReview = review.length + cardReview.length;
+  function cardRow(p: import("../lib/domain").Purchase) {
+    return (
+      <div className="listline card-row" key={p.id}>
+        <span>
+          {short(p.date)} · {p.card}
+        </span>
+        <strong>{p.name}</strong>
+        <span>{p.pending ? "Pendente" : "Efetivado"}</span>
+        <select
+          aria-label={"Categoria de " + p.name}
+          value={p.category}
+          onChange={(ev) =>
+            change(
+              {
+                purchases: state.purchases?.map((x) =>
+                  x.id === p.id ? { ...x, category: ev.target.value } : x,
+                ),
+              },
+              "Categoria • " + p.name,
+            )
+          }
+        >
+          {state.categories.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+        <b>{fmt(p.value, p.currency)}</b>
+      </div>
+    );
+  }
+
   const rows = sorted.filter(
     (e) => e.date.startsWith(month) && matches(e, cats, query),
   );
@@ -162,13 +301,23 @@ export default function Lara({ today }: { today: string }) {
             e.status === "Efetivado" &&
             e.category === category &&
             e.category !== "Fatura" &&
+            e.category !== "Transferência" &&
             e.value < 0 &&
             state.accounts.find((a) => a.name === e.account)?.currency ===
               "BRL",
         )
         .reduce((s, e) => s - e.value, 0);
-      const card =
-        month === today.slice(0, 7)
+      const card = live
+        ? (state.purchases || [])
+            .filter(
+              (x) =>
+                x.date.startsWith(month) &&
+                !x.pending &&
+                x.category === category &&
+                x.currency === "BRL",
+            )
+            .reduce((n, x) => n + x.value, 0)
+        : month === today.slice(0, 7)
           ? cards.find((c) => c[0] === category)?.[1] || 0
           : 0;
       return { category, bank, card, total: bank + card };
@@ -193,7 +342,7 @@ export default function Lara({ today }: { today: string }) {
       if (status === "Efetivado" && date > today)
         throw Error("Movimentos futuros devem ficar previstos.");
       if (date < state.accounts.find((a) => a.name === val("account"))!.since)
-        throw Error("Data anterior à abertura da conta de exemplo.");
+        throw Error("Data anterior à abertura da conta.");
       const count = Number(val("months") || 1);
       if (count > 1 && status === "Efetivado")
         throw Error("Não é possível repetir uma baixa.");
@@ -210,7 +359,7 @@ export default function Lara({ today }: { today: string }) {
         rule: count > 1 ? id : edit?.rule,
         review: val("category") === "A identificar",
       };
-      const next = monthly(e, count);
+      const next = repeat(e, count, val("interval"));
       const all = state.entries.filter((a) => a.id !== id);
       change(
         { entries: [...all, ...next] },
@@ -280,7 +429,12 @@ export default function Lara({ today }: { today: string }) {
       </label>
       {!edit && (
         <label>
-          Ocorrências mensais
+          <select name="interval">
+            <option value="mensal">Mensal</option>
+            <option value="semanal">Semanal</option>
+            <option value="quinzenal">A cada 14 dias</option>
+          </select>
+          Ocorrências
           <input
             name="months"
             type="number"
@@ -290,7 +444,45 @@ export default function Lara({ today }: { today: string }) {
           />
         </label>
       )}
+      {edit?.expected != null && edit.value !== edit.expected && (
+        <p>
+          Previsto {fmt(edit.expected)} · diferença{" "}
+          {fmt(edit.value - edit.expected)}
+        </p>
+      )}
       {edit?.source && <p>Original do extrato • {edit.source}</p>}
+      {edit && edit.status !== "Efetivado" && !edit.ref && !edit.scheduled && (
+        <>
+          {[false, ...(edit.rule ? [true] : [])].map((following) => (
+            <button
+              key={String(following)}
+              type="button"
+              onClick={() => {
+                const entries = pause(state.entries, edit, following);
+                if (
+                  confirm(
+                    "Retirar " +
+                      (state.entries.length - entries.length) +
+                      " previsão(ões) do fluxo?",
+                  )
+                ) {
+                  change({ entries }, "Suspensão • " + edit.name);
+                  show("");
+                }
+              }}
+            >
+              {following
+                ? "Encerrar série a partir desta data"
+                : "Pular esta ocorrência"}
+            </button>
+          ))}
+        </>
+      )}
+      {edit?.scheduled && (
+        <p>
+          Agenda do banco. A próxima sincronização atualizará esta previsão.
+        </p>
+      )}
       <button className="primary">
         Salvar {edit?.rule ? "esta ocorrência" : ""}
       </button>
@@ -331,8 +523,8 @@ export default function Lara({ today }: { today: string }) {
                 onClick={() => go(i)}
               >
                 {Icon && <Icon size={19} />} {name}
-                {i === 2 && review.length > 0 && (
-                  <b className="badge">{review.length}</b>
+                {i === 2 && countReview > 0 && (
+                  <b className="badge">{countReview}</b>
                 )}
               </button>
             );
@@ -340,10 +532,16 @@ export default function Lara({ today }: { today: string }) {
         </nav>
         <footer>
           <strong>Marco</strong>
-          <p>Demonstração • Dados fictícios</p>
+          <p>
+            {live
+              ? busy
+                ? "Salvando…"
+                : "Privado · v" + rev
+              : "Demonstração • Dados fictícios"}
+          </p>
         </footer>
       </aside>
-      <main>
+      <main inert={busy}>
         <header>
           <h1>{names[page]}</h1>
           <div className="row">
@@ -368,10 +566,22 @@ export default function Lara({ today }: { today: string }) {
           </div>
         </header>
         {alert && <p role="alert">{alert}</p>}
+        {live && services.some((x) => x.status === "delayed") && (
+          <p role="alert">
+            Sincronização atrasada. Confira a data da última consulta em Contas.
+          </p>
+        )}
         {page === 0 && (
           <>
             <p>
-              {primary.name} • Principal · {short(today)} · Simulação
+              {primary.name} • Principal · {short(today)} ·{" "}
+              {live
+                ? primary.checked
+                  ? "Consulta " +
+                    new Date(primary.checked).toLocaleString("pt-BR") +
+                    " · abertura estimada"
+                  : "Saldo informado"
+                : "Simulação"}
             </p>
             <h2 className="amount">{fmt(primary.balance)}</h2>
             {difference !== 0 && (
@@ -386,6 +596,12 @@ export default function Lara({ today }: { today: string }) {
                 {safe ? "Incluir receitas previstas" : "Simular sem receitas"}
               </button>
             </div>
+            {live && !entries.some((x) => x.status !== "Efetivado") && (
+              <p className="red">
+                Sem previsões cadastradas. A projeção ainda não inclui despesas
+                futuras.
+              </p>
+            )}
             <Chart points={points} currency={primary.currency} hide={hidden} />
             <div className="row risk">
               <strong className={first ? "red" : "green"}>
@@ -395,7 +611,9 @@ export default function Lara({ today }: { today: string }) {
                     (recovery
                       ? " · Recuperação em " + short(recovery.date)
                       : " · Sem recuperação no período")
-                  : "Sem saldo negativo previsto"}
+                  : incomplete
+                    ? "Projeção incompleta"
+                    : "Sem saldo negativo previsto"}
               </strong>
               <span>
                 Menor saldo em {short(min.date)} · <b>{fmt(min.value)}</b>
@@ -460,7 +678,9 @@ export default function Lara({ today }: { today: string }) {
             <p className={difference ? "red" : "green"}>
               {difference
                 ? "Diferença de " + fmt(difference)
-                : "Saldo confere com a conta de exemplo"}{" "}
+                : live
+                  ? "Sem diferença com o saldo registrado"
+                  : "Saldo confere com a conta de exemplo"}{" "}
               · {fmt(actual)} · {rows.length} lançamentos
             </p>
             {month + "-01" < current.since && (
@@ -542,17 +762,67 @@ export default function Lara({ today }: { today: string }) {
         )}
         {page === 2 && (
           <>
-            <h2>{review.length} pendências</h2>
+            <h2>{countReview} pendências</h2>
             <p>
               Movimentos sem finalidade confirmada. Selecione uma categoria para
               resolver.
             </p>
             {review.map(ledger)}
-            <h2>Histórico local</h2>
+            {cardReview.length > 0 && (
+              <details>
+                <summary>
+                  Compras de cartão a classificar ({cardReview.length})
+                </summary>
+                {cardReview.map(cardRow)}
+              </details>
+            )}
+            {live && (
+              <details>
+                <summary>Documentos privados ({documents.length})</summary>
+                <p>
+                  Guarde um PDF, documento Google ou trecho de mensagem pelo ID.
+                  Até 2 MB.
+                </p>
+                <form
+                  className="filters"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const f = new FormData(e.currentTarget);
+                    try {
+                      await request({
+                        action: "evidence",
+                        source: String(f.get("source")),
+                        reference: String(f.get("ref")).trim(),
+                      });
+                      location.reload();
+                    } catch {
+                      warn(
+                        "Não foi possível guardar. Confira a autorização, o ID e o tipo de documento.",
+                      );
+                    }
+                  }}
+                >
+                  <select name="source">
+                    <option value="drive">Drive</option>
+                    <option value="gmail">Gmail</option>
+                  </select>
+                  <input name="ref" required placeholder="ID do documento" />
+                  <button>Guardar</button>
+                </form>
+                {documents.map((d, i) => (
+                  <p key={i}>
+                    {d.source} ·{" "}
+                    {new Date(d.received_at).toLocaleString("pt-BR")} · SHA-256{" "}
+                    {d.digest.slice(0, 12)}
+                  </p>
+                ))}
+              </details>
+            )}
+            <h2>Histórico</h2>
             {state.log.map((v, i) => (
               <p key={i}>{v}</p>
             ))}
-            {!state.log.length && <p>Sem alterações nesta demonstração.</p>}
+            {!state.log.length && <p>Sem alterações.</p>}
           </>
         )}
         {page === 3 && (
@@ -560,10 +830,75 @@ export default function Lara({ today }: { today: string }) {
             <Month month={month} set={setMonth} today={today} />
             <h2 className="amount">{br(total)}</h2>
             <p>Consumo em reais · contas e cartões · sem duplicar faturas</p>
+            {live && (
+              <details>
+                <summary>Compras e estornos de cartão</summary>
+                <form
+                  className="filters"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const fd = new FormData(e.currentTarget),
+                      v = (k: string) => String(fd.get(k)).trim();
+                    try {
+                      change(
+                        {
+                          purchases: [
+                            ...(state.purchases || []),
+                            {
+                              id: crypto.randomUUID(),
+                              name: v("name"),
+                              card: v("card"),
+                              category: v("category"),
+                              date: v("date"),
+                              currency: "BRL",
+                              value: cents(v("value")),
+                            },
+                          ],
+                        },
+                        "Compra • " + v("name"),
+                      );
+                      e.currentTarget.reset();
+                    } catch {
+                      warn("Confira o valor");
+                    }
+                  }}
+                >
+                  <input required name="card" placeholder="Cartão · final" />
+                  <input name="name" required placeholder="Estabelecimento" />
+                  <input
+                    type="date"
+                    name="date"
+                    required
+                    defaultValue={today}
+                  />
+                  <select name="category">
+                    {state.categories.map((x) => (
+                      <option key={x}>{x}</option>
+                    ))}
+                  </select>
+                  <input
+                    required
+                    name="value"
+                    placeholder="R$ · estorno negativo"
+                  />
+                  <button>Incluir</button>
+                </form>
+                <p>
+                  Compras pendentes aparecem abaixo e ficam fora do total
+                  efetivado.
+                </p>
+                {state.purchases
+                  ?.filter((p) => p.date.startsWith(month))
+                  .map(cardRow)}
+              </details>
+            )}
             {costs.map((c) => (
               <div key={c.category} className="cost">
                 <strong>{c.category}</strong>
-                <progress value={c.total} max={total} />
+                <progress
+                  value={Math.max(0, c.total)}
+                  max={Math.max(1, total, c.total)}
+                />
                 <span>Conta {br(c.bank)}</span>
                 <span>Cartões {br(c.card)}</span>
                 <b>{br(c.total)}</b>
@@ -620,7 +955,8 @@ export default function Lara({ today }: { today: string }) {
         {page === 5 && (
           <>
             <p>
-              Ao criar um lançamento, escolha o número de ocorrências mensais.
+              Ao criar um lançamento, escolha o número de ocorrências e a
+              frequência.
             </p>
             {state.entries
               .filter(
@@ -630,7 +966,20 @@ export default function Lara({ today }: { today: string }) {
               .map(ledger)}
           </>
         )}
-        {page === 6 && (
+        {page === 6 && live && (
+          <>
+            <h2>Assinaturas</h2>
+            <p>Use a categoria Assinaturas ao criar uma recorrência.</p>
+            <Month month={month} set={setMonth} today={today} />
+            {state.entries
+              .filter(
+                (x) => x.category === "Assinaturas" && x.date.startsWith(month),
+              )
+              .map(ledger)}
+          </>
+        )}
+        {page === 7 && live && <Portfolio {...props} />}
+        {page === 6 && !live && (
           <>
             <p>Custo mensal equivalente · exemplos</p>
             <h2 className="amount">{br(9500)}</h2>
@@ -644,7 +993,7 @@ export default function Lara({ today }: { today: string }) {
             ))}
           </>
         )}
-        {page === 7 && (
+        {page === 7 && !live && (
           <>
             <p>Patrimônio líquido · câmbio simulado de {br(500)} por dólar</p>
             <h2 className="amount">
@@ -703,10 +1052,11 @@ export default function Lara({ today }: { today: string }) {
         )}
         {page === 8 && (
           <>
-            <p>
-              MCP.AI · aguardando acesso de servidor. Apenas contas de
-              demonstração.
-            </p>
+            {live ? (
+              <Setup {...props} staged={staged} />
+            ) : (
+              <p>Contas de demonstração</p>
+            )}
             {state.accounts.map((a) => (
               <div className="listline" key={a.name}>
                 <strong>{a.name}</strong>
@@ -726,11 +1076,13 @@ export default function Lara({ today }: { today: string }) {
                 </button>
               </div>
             ))}
-            <h2>Simular extrato</h2>
-            <p>
-              CSV com id;data;nome;valor ou OFX. Use dados fictícios. Nada será
-              importado.
-            </p>
+            <h2>{live ? "Importar OFX" : "Simular extrato"}</h2>
+            {!live && (
+              <p>
+                CSV com id;data;nome;valor ou OFX. Use dados fictícios. Nada
+                será importado.
+              </p>
+            )}
             <section className="filters">
               <select
                 aria-label="Conta para importar"
@@ -744,7 +1096,7 @@ export default function Lara({ today }: { today: string }) {
               </select>
               <input
                 type="file"
-                accept=".csv,.ofx"
+                accept={live ? ".ofx" : ".csv,.ofx"}
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
                   report([]);
@@ -752,9 +1104,9 @@ export default function Lara({ today }: { today: string }) {
                   if (!file) return;
                   try {
                     if (file.size > 2000000) throw Error("Limite de 2 MB.");
-                    report(
-                      preview(readStatement(await file.text()), state, account),
-                    );
+                    const raw = await file.text();
+                    if (live && !/<OFX>/i.test(raw)) throw Error();
+                    report(preview(readStatement(raw), state, account));
                   } catch {
                     fail(
                       "Confira o formato do extrato, datas e valores. Limite de 2 MB.",
@@ -764,6 +1116,41 @@ export default function Lara({ today }: { today: string }) {
               />
             </section>
             <p role="alert">{error}</p>
+            {live && batch.length > 0 && (
+              <button
+                disabled={
+                  !!state.accounts.find((a) => a.name === account)?.external ||
+                  batch.some((m) =>
+                    ["Conflito de ID", "Possível duplicata"].includes(m.result),
+                  )
+                }
+                onClick={() => {
+                  try {
+                    change(
+                      {
+                        entries: reconcile(
+                          state,
+                          account,
+                          batch.map(({ id, name, date, value }) => ({
+                            id,
+                            name,
+                            date,
+                            value,
+                          })),
+                          today,
+                        ),
+                      },
+                      "OFX • " + account,
+                    );
+                    report([]);
+                  } catch (e) {
+                    fail((e as Error).message);
+                  }
+                }}
+              >
+                Confirmar em {account}
+              </button>
+            )}
             {batch.map((m, i) => (
               <div className="listline" key={i}>
                 <span>{short(m.date)}</span>
@@ -779,7 +1166,51 @@ export default function Lara({ today }: { today: string }) {
             ))}
           </>
         )}
-        {page === 9 && (
+        {page === 9 && live && (
+          <>
+            <h2>Conexões</h2>
+            {services.map((x) => (
+              <p key={x.provider}>
+                {integrationNames[x.provider] || x.provider} ·{" "}
+                {serviceState[x.status] || x.status}{" "}
+                {x.last_success &&
+                  new Date(x.last_success).toLocaleString("pt-BR")}
+              </p>
+            ))}
+            <p>
+              Monitoramento em teste. Os avisos ficam retidos e o envio de
+              WhatsApp está desligado.
+            </p>
+            <a href="/connections/google">Renovar autorização Google</a>
+            <button
+              disabled={rev < 2}
+              onClick={() => {
+                if (
+                  confirm("Restaurar a versão anterior de toda a base pessoal?")
+                )
+                  change({}, "Restaurar", "undo");
+              }}
+            >
+              Restaurar versão anterior
+            </button>
+            <button
+              onClick={async () => {
+                try {
+                  await request({ action: "revoke" });
+                  warn("Acessos do ChatGPT revogados.");
+                } catch {
+                  warn("Revogação não confirmada.");
+                }
+              }}
+            >
+              Revogar acesso do ChatGPT
+            </button>
+            <form method="post" action="/api/logout">
+              <button>Sair</button>
+            </form>
+          </>
+        )}
+        {page === 9 && !live && (
           <>
             <h2>Conexões e permissões</h2>
             {[
@@ -829,7 +1260,11 @@ export default function Lara({ today }: { today: string }) {
         </div>
         {popup === "Lara" ? (
           <>
-            <p>Consulta local · IA ainda não conectada</p>
+            <p>
+              {live
+                ? "Consulta local ou interpretação pela OpenAI. A opção de IA envia apenas sua pergunta."
+                : "Consulta local · IA ainda não conectada"}
+            </p>
             <p>
               {answer ||
                 "Pergunte sobre saldo, projeção ou pagamentos manuais."}
@@ -841,6 +1276,24 @@ export default function Lara({ today }: { today: string }) {
                 const q = String(
                   new FormData(e.currentTarget).get("question"),
                 ).toLowerCase();
+                if (
+                  live &&
+                  (e.nativeEvent as SubmitEvent).submitter?.id === "askAI"
+                ) {
+                  if (hidden) {
+                    reply("Mostre os valores para consultar a IA.");
+                    return;
+                  }
+                  reply("Consultando…");
+                  request({ action: "ask", question: q })
+                    .then((r) => reply(r.answer))
+                    .catch(() =>
+                      reply(
+                        "IA indisponível. A consulta local continua disponível.",
+                      ),
+                    );
+                  return;
+                }
                 reply(
                   /pag|manual/.test(q)
                     ? manual
@@ -857,8 +1310,14 @@ export default function Lara({ today }: { today: string }) {
                 e.currentTarget.reset();
               }}
             >
-              <input placeholder="Pergunte à Lara" name="question" />
+              <input
+                placeholder="Pergunte à Lara"
+                required
+                maxLength={500}
+                name="question"
+              />
               <button className="primary">Consultar</button>
+              {live && <button id="askAI">Usar IA</button>}
             </form>
           </>
         ) : popup ? (

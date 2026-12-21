@@ -1,0 +1,445 @@
+import { add } from "./domain.ts";
+export async function refresh(sql: any, cfg: Record<string, string>) {
+  const [row] =
+    await sql`select decrypted_secret as value from vault.decrypted_secrets where name='LARA_GOOGLE_REFRESH_TOKEN'`;
+  if (!row) throw Error();
+  const res = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(6500),
+    body: new URLSearchParams({
+      client_id: cfg.LARA_GOOGLE_CLIENT_ID,
+      client_secret: cfg.LARA_GOOGLE_CLIENT_SECRET,
+      refresh_token: row.value,
+      grant_type: "refresh_token",
+    }),
+  });
+  if (!res.ok) throw Error();
+  const { access_token } = await res.json();
+  if (!access_token) throw Error();
+  return {
+    headers: { Authorization: "Bearer " + access_token },
+    redirect: "error" as const,
+    signal: AbortSignal.timeout(8500),
+  };
+}
+export async function googleCheck(sql: any, cfg: Record<string, string>) {
+  const init = await refresh(sql, cfg);
+  const status = await Promise.all(
+    [
+      "https://gmail.googleapis.com/gmail/v1/users/me/profile?fields=historyId",
+      "https://www.googleapis.com/drive/v3/about?fields=kind",
+    ].map(async (url, i) => {
+      const r = await fetch(url, init);
+      await r.body?.cancel();
+      if (r.ok)
+        await sql`update lara.integrations set status='verified',last_success=now() where provider=${i ? "drive" : "gmail"}`;
+      return r.status;
+    }),
+  );
+  return { gmail: status[0], drive: status[1] };
+}
+export async function bank(key: string, route: string, body: object = {}) {
+  try {
+    const r = await fetch("https://api.mcp.ai/api/openfinance/" + route, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(12000),
+      headers: {
+        Authorization: "Bearer " + key,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) return { http: r.status };
+    const data = await r.json();
+    return data.ok && data.result
+      ? data.result
+      : { http: r.status, failed: true };
+  } catch {
+    return { http: 0, failed: true };
+  }
+}
+const banks: Record<string, string> = {
+  ITAU: "Itaú",
+  NUBANK: "Nubank",
+  MERCADOPAGO: "Mercado Pago",
+  WISE: "Wise",
+  XP: "XP Banking",
+};
+export async function coverage(
+  sql: any,
+  stage = false,
+  only = "",
+  portfolio = false,
+) {
+  const keys = await sql`select name,value from lara.bank_access`;
+  const pins = await sql`select bank,item from lara.personal_connections`;
+  return Promise.all(
+    keys
+      .filter((k: any) => !only || k.name.slice(12) === only)
+      .map(async (k: any) => {
+        const name = banks[k.name.slice(12)],
+          item = pins.find((p: any) => p.bank === name)?.item;
+        if (!item || !name) return { blocked: true };
+        const c = await bank(k.value, "connections/list");
+        if (
+          !c.connections?.some(
+            (x: any) =>
+              x.item_id === item &&
+              x.connector_name === name &&
+              x.status === "UPDATED",
+          )
+        )
+          return {
+            bank: name,
+            blocked: true,
+            http: c.http,
+            phase: "connections",
+          };
+        const a = await bank(k.value, "accounts/list", { item });
+        if (
+          a.provider_incident ||
+          a.identity_notice ||
+          !a.results?.length ||
+          !a.results.every(
+            (x: any) =>
+              (x.item_id || a.item_id) === item && (x.bank || a.bank) === name,
+          )
+        )
+          return {
+            bank: name,
+            blocked: true,
+            http: a.http,
+            shape: Object.keys(a),
+          };
+        const accounts = a.results.filter((x: any) => x.type === "BANK");
+        const today = new Intl.DateTimeFormat("sv-SE", {
+          timeZone: "America/Sao_Paulo",
+        }).format(new Date());
+        const from = today.slice(0, 7) + "-01";
+        if (portfolio)
+          return {
+            bank: name,
+            products: await products(
+              sql,
+              k.value,
+              item,
+              name,
+              a.results,
+              from,
+              today,
+            ),
+          };
+        const report = [];
+        for (const acc of accounts) {
+          const id = acc.account_id || acc.id;
+          if (
+            !id ||
+            !decimal(acc.balance) ||
+            !/^[A-Z]{3}$/.test(acc.currencyCode)
+          )
+            continue;
+          const t = await bank(k.value, "transactions/list", {
+            account_id: id,
+            from,
+            to: add(today, 30),
+            detail: "compact",
+          });
+          if (
+            t.error ||
+            t.truncated ||
+            t.provider_incident ||
+            t.account?.account_id !== id ||
+            t.account.item_id !== item ||
+            t.account.bank !== name ||
+            t.account.type !== "BANK" ||
+            !Array.isArray(t.results) ||
+            t.total !== t.results.length
+          ) {
+            report.push({
+              incomplete: true,
+              fields: Object.keys(t),
+              http: t.http,
+            });
+            continue;
+          }
+          const rows = t.results.filter(
+            (m: any) => m.status === "POSTED" && !m.scheduled,
+          );
+          const valid = rows.every(
+            (m: any) =>
+              m.id &&
+              m.description &&
+              decimal(m.amount) &&
+              m.date.slice(0, 10) >= from &&
+              m.date.slice(0, 10) <= today &&
+              (!m.currencyCode || m.currencyCode === acc.currencyCode),
+          );
+          report.push({
+            fields: Object.keys(rows[0] || {}),
+            count: rows.length,
+            valid,
+          });
+          if (stage && valid) {
+            const snapshot = {
+              currency: acc.currencyCode,
+              balance: minor(acc.balance),
+              since: from,
+              until: today,
+              scheduled: t.results
+                .filter(
+                  (m: any) =>
+                    m.scheduled === true &&
+                    m.status === "PENDING" &&
+                    m.id &&
+                    m.description &&
+                    decimal(m.amount) &&
+                    m.currencyCode === acc.currencyCode &&
+                    m.date.slice(0, 10) >= today,
+                )
+                .map((m: any) => ({
+                  id: m.id,
+                  name: m.description,
+                  date: m.date.slice(0, 10),
+                  value: minor(m.amount),
+                  hint: m.category || "",
+                })),
+              items: rows.map((m: any) => ({
+                id: m.id,
+                date: m.date.slice(0, 10),
+                value: minor(m.amount),
+                name: m.description,
+                hint: m.category || "",
+              })),
+            };
+            await sql`insert into lara.bank_stage(bank,account,snapshot) values(${name},${id},${sql.json(snapshot)}) on conflict(bank,account) do update set checked_at=now(),snapshot=excluded.snapshot`;
+          }
+        }
+        return {
+          bank: name,
+          cards: a.results.length - accounts.length,
+          report,
+        };
+      }),
+  );
+}
+function decimal(n: unknown) {
+  return /^-?\d{1,12}(\.\d{1,2})?$/.test(String(n));
+}
+function minor(n: unknown) {
+  if (!decimal(n)) throw Error();
+  const [a, b = ""] = String(n).split(".");
+  return Number(a + b.padEnd(2, "0"));
+}
+export async function evidence(
+  sql: any,
+  cfg: Record<string, string>,
+  owner: string,
+  source: string,
+  reference: string,
+) {
+  if (
+    !["gmail", "drive"].includes(source) ||
+    !/^[a-zA-Z0-9_-]{6,160}$/.test(reference)
+  )
+    throw Error();
+  const init = await refresh(sql, cfg);
+  let data: Uint8Array;
+  if (source === "gmail") {
+    const r = await fetch(
+      "https://gmail.googleapis.com/gmail/v1/users/me/messages/" +
+        reference +
+        "?format=full&fields=id,snippet,payload(body/data,mimeType)",
+      init,
+    );
+    if (!r.ok) throw Error();
+    const v = await r.json();
+    if (v.id !== reference) throw Error();
+    data = new TextEncoder().encode(
+      JSON.stringify({
+        id: v.id,
+        snippet: v.snippet,
+        text:
+          v.payload?.mimeType === "text/plain" ? v.payload.body?.data : null,
+      }),
+    );
+  } else {
+    const path = "https://www.googleapis.com/drive/v3/files/" + reference;
+    const meta = await fetch(path + "?fields=id,mimeType,size,trashed", init);
+    if (!meta.ok) throw Error();
+    const m = await meta.json();
+    if (
+      m.id !== reference ||
+      m.trashed ||
+      Number(m.size) > 2000000 ||
+      !["application/pdf", "application/vnd.google-apps.document"].includes(
+        m.mimeType,
+      )
+    )
+      throw Error();
+    const r = await fetch(
+      path +
+        (m.mimeType === "application/pdf"
+          ? "?alt=media"
+          : "/export?mimeType=application%2Fpdf"),
+      init,
+    );
+    if (!r.ok || !r.headers.get("content-type")?.startsWith("application/pdf"))
+      throw Error();
+    data = new Uint8Array(await r.arrayBuffer());
+    if (new TextDecoder().decode(data.slice(0, 5)) !== "%PDF-") throw Error();
+  }
+  if (!data.length || data.length > 2000000) throw Error();
+  const digest = Array.from(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", data)),
+    (b) => b.toString(16).padStart(2, "0"),
+  ).join("");
+  await sql`insert into lara.evidence(owner_id,source,reference,digest,body) values(${owner},${source},${reference},${digest},${data}) on conflict do nothing`;
+  return { ok: true };
+}
+async function products(
+  sql: any,
+  key: string,
+  item: string,
+  name: string,
+  accounts: any[],
+  from: string,
+  today: string,
+) {
+  const coverage: any[] = [];
+  const save = async (source: string, body: object) =>
+    sql`insert into lara.portfolio_stage(bank,source,snapshot) values(${name},${source},${sql.json(body)}) on conflict(bank,source) do update set checked_at=now(),snapshot=excluded.snapshot`;
+  const i = await bank(key, "investments/list", {
+    item,
+    page: 1,
+    page_size: 100,
+  });
+  if (
+    !i.provider_incident &&
+    !i.error &&
+    i.bank === name &&
+    i.item_id === item &&
+    i.results?.length === i.total &&
+    Array.isArray(i.results)
+  ) {
+    const valid = i.results.filter(
+      (a: any) =>
+        a.id &&
+        a.name &&
+        decimal(a.balance) &&
+        a.currencyCode &&
+        a.status !== "CLOSED",
+    );
+    coverage.push({ investments: valid.length, total: i.total });
+    if (valid.length)
+      await save("investments", {
+        assets: valid.map((a: any) => ({
+          id: "inv:" + a.id,
+          name: a.name,
+          alias: a.name,
+          group:
+            (
+              {
+                MUTUAL_FUND: "Fundo",
+                FIXED_INCOME: "Renda fixa",
+                EQUITY: "Renda variável",
+              } as Record<string, string>
+            )[a.type] ||
+            a.type ||
+            "Outros",
+          currency: a.currencyCode,
+          value: minor(a.balance),
+          date: today,
+        })),
+      });
+  } else
+    coverage.push({
+      investments: i.http || "unavailable",
+      fields: Object.keys(i),
+    });
+  for (const acc of accounts.filter((x) => x.type === "CREDIT")) {
+    const id = acc.account_id || acc.id;
+    if (!id) continue;
+    const card = name + " · " + String(acc.number || id).slice(-4);
+    const verified = (a: any) =>
+      !a.error &&
+      !a.truncated &&
+      !a.provider_incident &&
+      a.account?.account_id === id &&
+      a.account.item_id === item &&
+      a.account.bank === name &&
+      a.account.type === "CREDIT" &&
+      Array.isArray(a.results);
+    const t = await bank(key, "transactions/list", {
+      account_id: id,
+      detail: "rich",
+      from,
+      to: today,
+    });
+    if (!verified(t) || t.total !== t.results.length) {
+      coverage.push({ card: false, http: t.http });
+      continue;
+    }
+    const purchases = [];
+    for (const m of t.results) {
+      if (
+        !["POSTED", "PENDING"].includes(m.status) ||
+        m.scheduled ||
+        !m.id ||
+        !m.description ||
+        !decimal(m.amount) ||
+        m.currencyCode !== "BRL" ||
+        !["DEBIT", "CREDIT"].includes(m.type) ||
+        /credit card payment|pagamento (da |de )?fatura/i.test(
+          (m.category || "") + " " + m.description,
+        )
+      )
+        continue;
+      const number = m.creditCardMetadata?.cardNumber;
+      purchases.push({
+        pending: m.status === "PENDING",
+        id: "card:" + id + ":" + m.id,
+        card: number ? card + " / " + String(number).slice(-4) : card,
+        category: "A identificar",
+        hint: m.category || "",
+        date: m.date.slice(0, 10),
+        name: m.description,
+        value: (m.type === "DEBIT" ? 1 : -1) * Math.abs(minor(m.amount)),
+        currency: m.currencyCode,
+      });
+    }
+    const bills = await bank(key, "credit-card-bills/list", {
+      account_id: id,
+      include_open_bill: true,
+    });
+    const latest = verified(bills)
+      ? bills.results
+          .filter(
+            (x: any) =>
+              x.dueDate &&
+              decimal(x.totalAmount) &&
+              x.totalAmountCurrencyCode === "BRL",
+          )
+          .sort((a: any, b: any) => b.dueDate.localeCompare(a.dueDate))[0]
+      : null;
+    coverage.push({
+      purchases: purchases.length,
+      bills: !!latest,
+      http: bills.http,
+      shape: Object.keys(bills),
+      echo: Object.keys(bills.account || {}),
+    });
+    await save("card:" + id, {
+      purchases,
+      card,
+      bill: latest
+        ? {
+            due: latest.dueDate.slice(0, 10),
+            amount: minor(latest.totalAmount),
+          }
+        : null,
+    });
+  }
+  return coverage;
+}

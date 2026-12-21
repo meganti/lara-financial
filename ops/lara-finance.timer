@@ -1,0 +1,10 @@
+[Unit]
+Description=Lara Porto Alegre
+
+[Timer]
+OnCalendar=*-*-* 08,09,20:00:00 America/Sao_Paulo
+Persistent=false
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

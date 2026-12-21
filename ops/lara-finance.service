@@ -1,0 +1,14 @@
+[Unit]
+Description=Lara private bank sync and held notifications
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/lara/finance.sh
+TimeoutStartSec=13min
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+ProtectHome=yes
+UMask=0077

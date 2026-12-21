@@ -1,3 +1,8 @@
+import { ask, train } from "./assistant.ts";
+import { grants } from "./mcp.ts";
+import { sync, routine } from "./routine.ts";
+import { book } from "./book.ts";
+import { googleCheck, coverage, evidence } from "./providers.ts";
 import postgres from "npm:postgres@3.4.7";
 
 const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, {
@@ -26,8 +31,23 @@ async function google(req: Request) {
     !cfg.LARA_SESSION_SECRET
   )
     return reply(503, { ok: false });
+  if (data.action === "googleCheck")
+    return reply(200, await googleCheck(sql, cfg));
+  if (["exchange", "mcp"].includes(data.action))
+    return reply(200, await grants(sql, account.sub, data));
   const key = new TextEncoder().encode(cfg.LARA_SESSION_SECRET);
-  if (data.action === "session") {
+  if (
+    [
+      "session",
+      "load",
+      "save",
+      "undo",
+      "evidence",
+      "ask",
+      "consent",
+      "revoke",
+    ].includes(data.action)
+  ) {
     try {
       await jwtVerify(data.session, key, {
         issuer: "lara",
@@ -36,6 +56,17 @@ async function google(req: Request) {
         subject: account.sub,
         requiredClaims: ["exp"],
       });
+      if (data.action === "evidence")
+        return reply(
+          200,
+          await evidence(sql, cfg, account.sub, data.source, data.reference),
+        );
+      if (data.action === "ask")
+        return reply(200, await ask(sql, account.sub, data.question));
+      if (["consent", "revoke"].includes(data.action))
+        return reply(200, await grants(sql, account.sub, data));
+      if (data.action !== "session")
+        return reply(200, await book(sql, account.sub, data));
       return reply(200, { ok: true });
     } catch {
       return reply(403, { ok: false });
@@ -161,6 +192,11 @@ Deno.serve(async (req) => {
       return reply(200, { configured: row.n === 3 });
     }
     if (request.service === "lara_ai") {
+      if (
+        req.headers.get("content-type") === "application/json" &&
+        (await req.json()).action === "taxonomy"
+      )
+        return reply(200, await train(sql));
       const [key] =
         await sql`select value from lara.ai_access where name='LARA_OPENAI_API_KEY'`;
       if (!key) return reply(503, { ok: false });
@@ -172,6 +208,39 @@ Deno.serve(async (req) => {
       );
     }
     if (request.service === "lara_finance") {
+      if (req.headers.get("content-type") === "application/json") {
+        const { action } = await req.json();
+        if (/^products(ITAU|NUBANK|WISE|XP|MERCADOPAGO)$/.test(action)) {
+          const [result] = await coverage(sql, false, action.slice(8), true);
+          return reply(200, {
+            result,
+            sync:
+              result?.bank && !result.blocked
+                ? await sync(sql, result.bank, true)
+                : null,
+          });
+        }
+        if (action === "routine") return reply(200, await routine(sql));
+        if (action === "onboard") {
+          const results = [];
+          for (const bank of ["Nubank", "Mercado Pago", "Wise"])
+            results.push(await sync(sql, bank));
+          return reply(200, { results });
+        }
+        if (action === "syncItau") return reply(200, await sync(sql, "Itaú"));
+        if (/^refresh(Nubank|Wise|Mercado Pago)$/.test(action))
+          return reply(200, await sync(sql, action.slice(7)));
+        if (/^stage(ITAU|NUBANK|WISE|XP|MERCADOPAGO)$/.test(action)) {
+          const [result] = await coverage(sql, true, action.slice(5));
+          return reply(200, {
+            result,
+            sync:
+              result?.bank && !result.blocked
+                ? await sync(sql, result.bank)
+                : null,
+          });
+        }
+      }
       const keys = await sql`select name,value from lara.bank_access`;
       const result = await Promise.all(
         keys.map(async (k) => [

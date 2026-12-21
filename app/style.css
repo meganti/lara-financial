@@ -582,3 +582,55 @@ dialog::backdrop {
     z-index: 1;
   }
 }
+main.setup {
+  margin: auto;
+  max-width: 980px;
+  width: 100%;
+  padding: clamp(18px, 5vw, 60px);
+}
+details {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+summary {
+  cursor: pointer;
+  color: var(--green);
+  padding: 8px 0;
+}
+details .filters,
+.setup .filters {
+  flex-wrap: wrap;
+}
+details input,
+.setup input {
+  max-width: 100%;
+}
+main.login {
+  max-width: 480px;
+  margin: 15vh auto;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 40px;
+}
+.login a {
+  display: inline-block;
+  color: var(--green);
+  font-size: 14px;
+}
+.login .enter {
+  color: white;
+  border-radius: 10px;
+  text-decoration: none;
+  padding: 14px 24px;
+  background: var(--green);
+}
+main > a + button,
+main > button + button,
+main > button + form {
+  margin-top: 16px;
+}
+@media (min-width: 900px) {
+  .listline.card-row {
+    grid-template-columns: 1fr 1.5fr 1fr 1fr 1fr;
+  }
+}

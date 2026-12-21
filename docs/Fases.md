@@ -37,3 +37,7 @@ Cada etapa termina com testes, registro das lacunas e procedimento de retorno. U
 O domínio responde com 404 e o cabeçalho X-Lara-Stage igual a reserved. O Caddy continua servindo os demais sistemas. A função de diagnóstico exige JWT e solicitação descartável gerada por perfil. O login pode iniciar o OAuth e validar uma sessão, o serviço bancário verifica as conexões pessoais e o de IA lista modelos. A função não devolve segredos dos provedores. Para uma nova verificação operacional na VPS, executar bash /opt/lara/check-access.sh. O relatório inclui apenas disponibilidade e códigos HTTP.
 
 O perfil financeiro e o de IA não recebem acesso ao banco de credenciais. Para suspender uma integração, desabilitar seu perfil de conexão, remover solicitações ainda válidas e revogar a chave no provedor. Atualizar o segredo de mesmo nome no Vault durante a rotação. Validar a chave nova antes de revogar a antiga, salvo em caso de exposição. A primeira rotação da chave de IA precisa ocorrer antes de 20/01/2027. Acesso ao Google em modo de teste para leitura offline expira em sete dias. Homologar renovação antes de operar sem intervenção.
+
+## Estado da execução
+
+Consulte o [relatório de homologação por fase](Homologacao.md) para o estado posterior à configuração inicial e os testes ainda necessários.
