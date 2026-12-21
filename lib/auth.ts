@@ -1,72 +1,104 @@
-import { loginFromVault } from "./vault";
-import { SignJWT, jwtVerify, createRemoteJWKSet } from "jose";
-export const keys = createRemoteJWKSet(
-  new URL("https://www.googleapis.com/oauth2/v3/certs"),
-);
-export async function settings() {
-  const {
-    APP_BASE_URL: base,
+import { NextRequest, NextResponse } from "next/server";
+import { randomBytes, createHash } from "node:crypto";
+import { broker } from "./broker";
 
-    ALLOWED_GOOGLE_EMAIL: email,
-    ALLOWED_GOOGLE_SUB: sub,
-  } = process.env;
-  const { client_id, secret, key } =
-    process.env.NODE_ENV === "test"
-      ? {
-          client_id: process.env.GOOGLE_CLIENT_ID,
-          secret: process.env.GOOGLE_CLIENT_SECRET,
-          key: process.env.SESSION_SECRET,
-        }
-      : await loginFromVault();
+export function settings(connect = false) {
+  const base = process.env.APP_BASE_URL;
   if (
     !base ||
-    !client_id ||
-    !secret ||
-    !email ||
-    !sub ||
-    !key ||
-    key.length < 32 ||
-    !/^https:\/\/[^/]+$|^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(base)
+    ![
+      "https://lara.meganti.com.br",
+      "http://127.0.0.1:3187",
+      "http://localhost:3000",
+    ].includes(base)
   )
-    throw Error("Configure o acesso privado");
+    throw Error("Origem não permitida");
   return {
     base,
-    client_id,
-    secret,
-    email,
-    sub,
-    key: new TextEncoder().encode(key),
-    redirect_uri: base + "/auth/google/callback",
+    redirect_uri:
+      base +
+      (connect ? "/connections/google/callback" : "/auth/google/callback"),
+    cookie: connect ? "lara_connect" : "lara_login",
     opts: {
       httpOnly: true,
-      secure: base.startsWith("https"),
+      secure: base.startsWith("https:"),
       sameSite: "lax" as const,
       path: "/",
     },
   };
 }
-export async function sign() {
-  const { key, sub } = await settings();
-  return new SignJWT({})
-    .setProtectedHeader({ alg: "HS256" })
-    .setIssuer("lara")
-    .setAudience("lara-web")
-    .setSubject(sub)
-    .setIssuedAt()
-    .setExpirationTime("8h")
-    .sign(key);
+export function authParams(client_id: string, connect: boolean) {
+  const [state, nonce, verifier] = [0, 1, 2].map(() =>
+    randomBytes(32).toString("base64url"),
+  );
+  const { redirect_uri } = settings(connect);
+  const params = new URLSearchParams({
+    client_id,
+    redirect_uri,
+    response_type: "code",
+    scope: connect
+      ? "openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/drive.readonly"
+      : "openid email",
+    state,
+    nonce,
+    code_challenge_method: "S256",
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+  });
+  if (connect) {
+    params.set("access_type", "offline");
+    params.set("prompt", "consent");
+  }
+  return { params, cookieValue: [state, nonce, verifier].join(".") };
+}
+export async function begin(connect = false) {
+  try {
+    const { client_id } = await broker({ action: "client" });
+    if (!client_id) throw Error();
+    const { cookie, opts } = settings(connect);
+    const { params, cookieValue } = authParams(client_id, connect);
+    const res = NextResponse.redirect(
+      "https://accounts.google.com/o/oauth2/v2/auth?" + params,
+    );
+    res.cookies.set(cookie, cookieValue, { ...opts, maxAge: 900 });
+    return res;
+  } catch {
+    return new Response("Autenticação indisponível.", { status: 503 });
+  }
+}
+export async function finish(req: NextRequest, connect = false) {
+  try {
+    const { base, cookie, opts } = settings(connect);
+    const [state, nonce, verifier] =
+      req.cookies.get(cookie)?.value.split(".") || [];
+    const code = req.nextUrl.searchParams.get("code");
+    if (
+      !state ||
+      !nonce ||
+      !verifier ||
+      !code ||
+      state !== req.nextUrl.searchParams.get("state")
+    )
+      throw Error();
+    const { session } = await broker({
+      action: connect ? "connect" : "login",
+      base,
+      code,
+      nonce,
+      verifier,
+    });
+    if (!session) throw Error();
+    const res = NextResponse.redirect(base);
+    res.cookies.delete(cookie);
+    res.cookies.set("lara_session", session, { ...opts, maxAge: 28800 });
+    return res;
+  } catch {
+    return NextResponse.redirect(new URL("/?auth=failed", settings().base));
+  }
 }
 export async function session(token?: string) {
   if (!token) return false;
   try {
-    const { key, sub } = await settings();
-    const { payload } = await jwtVerify(token, key, {
-      algorithms: ["HS256"],
-      issuer: "lara",
-      audience: "lara-web",
-      subject: sub,
-    });
-    return !!payload.exp;
+    return (await broker({ action: "session", session: token })).ok === true;
   } catch {
     return false;
   }

@@ -15,7 +15,7 @@ import {
 } from "../lib/domain";
 import { readStatement } from "../lib/import";
 import { due, insertJob, claimJob } from "../lib/jobs";
-import { session, sign } from "../lib/auth";
+import { session, authParams, settings } from "../lib/auth";
 const today = "2026-12-10",
   state = demo(today);
 test("valores em centavos e datas civis", () => {
@@ -115,33 +115,30 @@ test("migração repetível, unicidade e isolamento de tarefas", async () => {
     await db.close();
   }
 });
-test("sessão privada valida identidade configurada e recusa sessão ausente", async () => {
-  Object.assign(process.env, {
-    NODE_ENV: "test",
-    APP_BASE_URL: "http://localhost:3000",
-    GOOGLE_CLIENT_ID: "sample",
-    GOOGLE_CLIENT_SECRET: "sample",
-    ALLOWED_GOOGLE_EMAIL: "local@example.test",
-    ALLOWED_GOOGLE_SUB: "owner",
-    SESSION_SECRET: crypto.randomUUID(),
-  });
+test("login sem autorização financeira e sem sessão por padrão", async () => {
+  process.env.APP_BASE_URL = "http://127.0.0.1:3187";
   assert.equal(await session(), false);
-  const token = await sign();
-  assert.equal(await session(token), true);
-  process.env.ALLOWED_GOOGLE_SUB = "other";
-  assert.equal(await session(token), false);
+  const a = authParams("sample", false);
+  assert.equal(a.params.get("scope"), "openid email");
+  assert.equal(a.params.has("access_type"), false);
+  assert.equal(a.params.get("code_challenge_method"), "S256");
+  assert.notEqual(
+    a.params.get("state"),
+    authParams("sample", false).params.get("state"),
+  );
 });
-import { readLogin } from "../lib/vault";
-test("Vault recusa configuração parcial e não retorna chaves bancárias", () => {
-  const rows = [
-    { name: "LARA_GOOGLE_CLIENT_ID", value: "example" },
-    { name: "LARA_GOOGLE_CLIENT_SECRET", value: "sample" },
-    { name: "LARA_MCP_AI_ITAU", value: "other" },
-  ];
-  assert.throws(() => readLogin(rows));
-  const creds = readLogin([
-    ...rows,
-    { name: "LARA_SESSION_SECRET", value: crypto.randomUUID() },
-  ]);
-  assert.deepEqual(Object.keys(creds).sort(), ["client_id", "key", "secret"]);
+test("consentimento separado usa leitura e recusa origem arbitrária", () => {
+  process.env.APP_BASE_URL = "http://127.0.0.1:3187";
+  const a = authParams("sample", true);
+  assert.equal(a.params.get("access_type"), "offline");
+  assert.equal(
+    a.params.get("scope"),
+    "openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/drive.readonly",
+  );
+  assert.equal(
+    a.params.get("redirect_uri"),
+    "http://127.0.0.1:3187/connections/google/callback",
+  );
+  process.env.APP_BASE_URL = "https://invalid.test";
+  assert.throws(() => settings());
 });

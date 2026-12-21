@@ -6,12 +6,12 @@ Decisão de 21/12/2026. Este plano substitui o roteiro inicial. O PostgreSQL do 
 
 | Frente | Configurado | Falta validar |
 | --- | --- | --- |
-| Supabase | Micro em São Paulo, esquema privado, sete tabelas com RLS, Vault, perfis sem login para separar privilégios | Criar identidade de execução restrita por serviço na VPS, políticas por titular, recuperação de backup e testes negativos |
-| Hostinger e Cloudflare | VPS existente indicada e zona identificada | Confirmar máquina, acesso SSH, recursos, portas, proxy e registro lara.meganti.com.br. Fazer validação de TLS sem disponibilizar a aplicação antes do aceite |
+| Supabase | Micro em São Paulo, esquema privado, sete tabelas com RLS, Vault, perfis sem login para separar privilégios | Perfis criados. Completar políticas por titular, testar restauração e negação por recurso |
+| Hostinger e Cloudflare | VPS validada por SSH. Registro proxied e TLS verificados com resposta 404 na origem e no domínio | Preservar bloqueio até aprovação explícita da publicação |
 | Google | Cliente de teste e usuário único. Login isolado da autorização de leitura | Testar login, verificar identidade, autorizar Gmail/Drive/Docs em leitura e renovação sem sessão. Rejeitar arquivos de planilha. O login funciona independentemente do consentimento financeiro |
-| Open Finance | Credenciais REST por instituição no Vault. Empresas excluídas | Testar chamadas de leitura, cobertura, renovação, paginação e titularidade. Restringir operação e conta no servidor |
-| OpenAI | Política de US$ 100/mês registrada na base | Conferir projeto Financeiro e teto efetivo, criar chave dedicada, ativar reserva de custo antes de cada chamada. Manter IA sem chamadas pagas até verificar todos os controles |
-| n8n | Fluxo interno de monitoramento em simulação, envio bloqueado | Ponte autenticada independente das credenciais de saída da Dax. Confirmar deduplicação, recibos, falha e retomada. Nunca enviar teste real |
+| Open Finance | Credenciais REST no Vault. Lista de conexões validada nas cinco instituições pessoais | Testar saldos e cobertura, renovação, paginação e titularidade. Restringir operação e conta no servidor |
+| OpenAI | Limite rígido de US$ 100/mês no projeto Financeiro e na chave restrita. Listagem de modelos verificada | Renovar antes de 20/01/2027 e ativar reserva de custo antes de cada chamada. Manter IA sem chamadas pagas até verificar todos os controles |
+| n8n | Simulação interna de incidente aprovada nos testes do n8n, envio bloqueado | Ponte autenticada independente das credenciais de saída da Dax. Confirmar deduplicação, recibos, falha e retomada. Nunca enviar teste real |
 | ChatGPT | Cliente alvo definido | Implementar MCP em HTTPS com OAuth, consentimento por escopo e revogação. Cadastrar no ChatGPT depois da publicação autorizada |
 
 ## Fases e condições de aceite
@@ -30,3 +30,10 @@ Decisão de 21/12/2026. Este plano substitui o roteiro inicial. O PostgreSQL do 
 ## Continuidade
 
 Cada etapa termina com testes, registro das lacunas e procedimento de retorno. Uma fonte pendente bloqueia apenas seu uso real. Cronogramas e integrações seguem com dados sintéticos sem confundir simulação com homologação. Não executar pagamentos, aplicar recursos ou alterar ordens bancárias.
+
+
+## Verificação de infraestrutura em 21/12/2026
+
+O domínio responde com 404 e o cabeçalho X-Lara-Stage igual a reserved. O Caddy continua servindo os demais sistemas. A função de diagnóstico exige JWT e solicitação descartável gerada por perfil. O login pode iniciar o OAuth e validar uma sessão, o serviço bancário verifica as conexões pessoais e o de IA lista modelos. A função não devolve segredos dos provedores. Para uma nova verificação operacional na VPS, executar bash /opt/lara/check-access.sh. O relatório inclui apenas disponibilidade e códigos HTTP.
+
+O perfil financeiro e o de IA não recebem acesso ao banco de credenciais. Para suspender uma integração, desabilitar seu perfil de conexão, remover solicitações ainda válidas e revogar a chave no provedor. Atualizar o segredo de mesmo nome no Vault durante a rotação. Validar a chave nova antes de revogar a antiga, salvo em caso de exposição. A primeira rotação da chave de IA precisa ocorrer antes de 20/01/2027. Acesso ao Google em modo de teste para leitura offline expira em sete dias. Homologar renovação antes de operar sem intervenção.
