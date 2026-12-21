@@ -2,7 +2,7 @@
 set -eu
 cd /opt/lara
 test -n "${1:-}"
-docker run --name lara-r6 --network lara-proxy --network lara-db6 --restart unless-stopped -e LARA_PROXY_NETWORK=true --detach --read-only --init \
+docker run --name lara-r7 --network lara-proxy --network lara-db6 --restart unless-stopped -e LARA_PROXY_NETWORK=true --detach --read-only --init \
   --cap-drop ALL --cap-add SETUID --cap-add SETGID --security-opt no-new-privileges \
   --tmpfs /run/lara:rw,nosuid,nodev,noexec,uid=1000,gid=1000,mode=0700,size=1m \
   --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m --memory 512m --pids-limit 128 \

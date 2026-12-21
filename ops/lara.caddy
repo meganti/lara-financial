@@ -9,5 +9,5 @@ lara.meganti.com.br {
     request_body {
         max_size 4MB
     }
-    reverse_proxy lara-r6:3187
+    reverse_proxy lara-r7:3187
 }

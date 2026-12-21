@@ -1,4 +1,22 @@
+import { useRef, useState, useEffect } from "react";
 import { short, money } from "../lib/domain";
+// Amounts and intervals are integer cents, including sub-real ranges.
+export function axisTicks(values: number[]) {
+  const top = Math.max(0, ...values);
+  const bottom = Math.min(0, ...values);
+  if (top === bottom) return [0, 100, 200, 300, 400];
+  const raw = (top - bottom) / 5;
+  const unit = 10 ** Math.max(0, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10]
+    .map((n) => n * unit)
+    .find((n) => Number.isInteger(n) && n >= raw)!;
+  const start = Math.floor(bottom / step);
+  return Array.from(
+    { length: Math.ceil(top / step) - start + 1 },
+    (_, i) => (start + i) * step,
+  );
+}
+
 export default function Chart({
   points,
   currency,
@@ -9,31 +27,70 @@ export default function Chart({
   hide: boolean;
 }) {
   const values = points.map((p) => p.value);
-  const high = Math.max(0, ...values),
-    low = Math.min(0, ...values);
-  const scale = Math.max(1, high - low);
-  const x = (i: number) => 40 + (920 * i) / (values.length - 1);
-  const y = (v: number) => 24 + (180 * (high - v)) / scale;
+  const ref = useRef<SVGSVGElement>(null);
+  const [width, setWidth] = useState(900);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width)
+        setWidth(Math.round(entry.contentRect.width));
+    });
+    observer.observe(ref.current!);
+    return () => observer.disconnect();
+  }, []);
+  const ticks = axisTicks(values);
+  const low = ticks[0],
+    high = ticks[ticks.length - 1];
+  const formatter = new Intl.NumberFormat("pt-BR", {
+    style: "currency",
+    currency,
+    notation: high - low >= 1000000 ? "compact" : "standard",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+  const labels = ticks.map((t) =>
+    hide && t !== 0 ? "••••" : formatter.format(t / 100),
+  );
+  const left = Math.max(...labels.map((l) => l.length)) * 7 + 16;
+  const right = width - 21;
+  const dx = (right - left) / Math.max(1, values.length - 1);
+  const x = (i: number) => left + dx * i;
+  const y = (v: number) => 16 + (182 * (high - v)) / (high - low);
+  const interval = dx * 6 >= 50 ? 6 : dx * 10 >= 50 ? 10 : 15;
   const line = points.map((p, i) => x(i) + "," + y(p.value)).join(" ");
   return (
     <svg
-      viewBox="0 0 1000 258"
+      ref={ref}
+      height="238"
       role="img"
       aria-label="Saldo projetado em 30 dias"
       className="chart"
     >
       <defs>
         <clipPath id="above">
-          <rect width="1000" height={y(0)} />
+          <rect width="100%" height={y(0)} />
         </clipPath>
         <clipPath id="below">
-          <rect y={y(0)} width="1000" height="258" />
+          <rect y={y(0)} width="100%" height="238" />
         </clipPath>
       </defs>
-      {[24, 84, 144, 204].map((h) => (
-        <path key={h} d={"M40 " + h + " H960"} stroke="#edf1ee" />
+      <path d={`M${left} 16 V198`} stroke="#91a39b" />
+      {ticks.map((v, i) => (
+        <g key={v} transform={`translate(0 ${y(v)})`}>
+          <path
+            d={`M${left - 4} 0 H${right}`}
+            stroke={v === 0 ? "#91a39b" : "#e4ebe7"}
+          />
+          <text
+            x={left - 10}
+            y="4"
+            fontSize="12"
+            textAnchor="end"
+            fill={v < 0 ? "#ba3037" : "#536764"}
+          >
+            {labels[i]}
+          </text>
+        </g>
       ))}
-      <path d={"M40 " + y(0) + " H960"} stroke="#91a39b" />
       {["above", "below"].map((id, i) => (
         <g
           key={id}
@@ -41,7 +98,7 @@ export default function Chart({
           color={i ? "#c4383f" : "#006b54"}
         >
           <polygon
-            points={"40," + y(0) + " " + line + " 960," + y(0)}
+            points={left + "," + y(0) + " " + line + " " + right + "," + y(0)}
             fill="currentColor"
             opacity=".08"
           />
@@ -59,19 +116,25 @@ export default function Chart({
           <circle
             cx={x(i)}
             cy={y(p.value)}
-            r={i === 0 || i === 30 || values[i - 1] !== p.value ? 4 : 0}
+            r={
+              i === 0 || i === 30 || values[i - 1] !== p.value
+                ? width < 480
+                  ? 2.5
+                  : 4
+                : 0
+            }
             fill={p.value < 0 ? "#c4383f" : "#006b54"}
           />
-          <rect x={x(i) - 14} width="28" height="220" fill="transparent">
+          <rect x={x(i) - dx / 2} width={dx} height="210" fill="transparent">
             <title>
               {short(p.date)} • {hide ? "••••" : money(p.value, currency)}
             </title>
           </rect>
-          {i % 6 === 0 && (
+          {i % interval === 0 && (
             <text
               x={x(i)}
-              y="242"
-              fontSize="16"
+              y="226"
+              fontSize="12"
               fill="#536764"
               textAnchor="middle"
             >

@@ -457,9 +457,6 @@ dialog::backdrop {
   .chart {
     margin: 14px 0;
   }
-  .chart text {
-    font-size: 30px;
-  }
   .risk {
     font-size: 14px;
     gap: 9px;

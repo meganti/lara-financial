@@ -2,7 +2,7 @@
 
 ## Atualização de 21/12/2026
 
-O titular autorizou a publicação autenticada e os alertas individuais pela Dax. Esta seção substitui os estados históricos abaixo. O domínio HTTPS usa o contêiner lara-r6 com imagem release-6. Há duas redes Docker, lara-proxy para o Caddy e lara-db6 para conexão IPv6 com o banco. Não há publicação direta de portas. Verificar a conexão do Caddy à rede lara-proxy após recriar seu contêiner. A versão anterior lara-r5 fica disponível para retorno. As configurações da rota anterior e de bloqueio estão na VPS em /opt/lara/route-5.bak e /opt/lara/route-reserved.bak. Para retornar, restaurar unicamente a rota caddy-local/lara.caddy, validar o Caddyfile completo e recarregar o Caddy.
+O titular autorizou a publicação autenticada e os alertas individuais pela Dax. Esta seção substitui os estados históricos abaixo. O domínio HTTPS usa o contêiner lara-r7 com imagem release-7. Há duas redes Docker, lara-proxy para o Caddy e lara-db6 para conexão IPv6 com o banco. Não há publicação direta de portas. Verificar a conexão do Caddy à rede lara-proxy após recriar seu contêiner. A versão anterior lara-r6 fica disponível para retorno. As configurações da rota anterior e de bloqueio estão na VPS em /opt/lara/route-6.bak e /opt/lara/route-reserved.bak. Para retornar, restaurar unicamente a rota caddy-local/lara.caddy, validar o Caddyfile completo e recarregar o Caddy.
 
 | Área | Verificação atual | Pendente |
 |---|---|---|
@@ -14,7 +14,7 @@ O titular autorizou a publicação autenticada e os alertas individuais pela Dax
 | Cartões e patrimônio | A tela separa a parcial da fatura fechada e mostra a confirmação por pagamento correspondente. A troca de identificador preserva a categoria de correspondências únicas. Compras fora da janela são mantidas. XP mostra bruto e líquido quando disponíveis. A posição manual de previdência tem data de referência. | Testes de fechamento, parcelas, IOF, liquidez, duplicidades e câmbio. |
 | Alertas | Um envio individual registrado pela Dax. Simulação separada do Supabase até o n8n com resposta HTTP 200, sem segundo envio. Monitor verifica cada conta no livro. | Confirmar o recebimento no aparelho e o primeiro recibo automático de evento real. |
 | ChatGPT | Plugin privado 1.1.0 em plugins/lara. O catálogo público lista saldo, projecao e custos. Cada ferramenta sem token recebeu 401. O navegador não comprova uma consulta MCP. | Consentimento do titular e primeira consulta autenticada. |
-| Produção | Compilação na VPS e 41 testes locais. | Semana de operação paralela, revisão de recuperação e pendências acima. |
+| Produção | Compilação na VPS e 43 testes locais. | Semana de operação paralela, revisão de recuperação e pendências acima. |
 
 A função alert-claim usa autenticação própria com um código descartável válido por 90 segundos. O webhook recebe apenas o código. O servidor decide o destinatário e a mensagem, sem saldos ou documentos. O cron lara-alerts verifica a fila a cada minuto. Recibos desconhecidos não são reenviados. Consultar lara.outbox e comparar o dispatch_id com o pedido da Dax antes de intervir. Para pausar, desabilitar dax em lara.integrations e conferir eventos em curso. Para bloquear leituras do ChatGPT, desabilitar chatgpt_mcp e revogar os acessos na configuração.
 

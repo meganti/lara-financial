@@ -667,18 +667,29 @@ export default function Lara({
             <Chart points={points} currency={primary.currency} hide={hidden} />
             <div className="row risk">
               <strong className={first ? "red" : "green"}>
-                {first
-                  ? "Negativo em " +
-                    short(first.date) +
-                    (recovery
-                      ? " · Recuperação em " + short(recovery.date)
-                      : " · Sem recuperação no período")
-                  : incomplete
-                    ? "Projeção incompleta"
-                    : "Sem saldo negativo previsto"}
+                {first ? (
+                  <>
+                    Negativo em {short(first.date)} · Menor saldo de{" "}
+                    {fmt(min.value)} em {short(min.date)}
+                  </>
+                ) : incomplete ? (
+                  "Projeção incompleta"
+                ) : (
+                  "Sem saldo negativo previsto"
+                )}
               </strong>
               <span>
-                Menor saldo em {short(min.date)} · <b>{fmt(min.value)}</b>
+                {first ? (
+                  recovery ? (
+                    "Recuperação em " + short(recovery.date)
+                  ) : (
+                    "Sem recuperação no período"
+                  )
+                ) : (
+                  <>
+                    Menor saldo em {short(min.date)} · <b>{fmt(min.value)}</b>
+                  </>
+                )}
               </span>
             </div>
             <h2>Próximos pagamentos manuais</h2>
