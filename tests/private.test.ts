@@ -891,3 +891,24 @@ test("consultas locais funcionam sem reserva de IA ou chamada externa", async ()
     assert.equal(result.answer, summary(s, intent));
   }
 });
+
+test("agenda semanal distingue presentes e repõe a previsão ao cancelar", () => {
+  const plans: Entry[] = ["2026-12-28", "2027-01-04"].map(date => ({
+    ...e, date, id: date, name: "Serviço", status: "Manual", value: -5000,
+    rule: "weekly", variableRule: "service", matchDays: 2, exactValue: true,
+  }));
+  const run = (entries: Entry[]) => classify({ ...s, entries }, [{
+    code: "service", pattern: "^internet$", direction: -1, review: false, category: "Casa",
+  }], {});
+  const movement = { ...m, date: "2026-12-29", value: -5000 };
+  const step = (entries: Entry[], scheduled: (typeof m)[]) =>
+    run(connect({ ...s, entries }, { ...b, snapshot: { ...b.snapshot, scheduled, items: [] } }, today).entries);
+  const scheduled = step(plans, [movement]);
+  assert.equal(scheduled.entries.length, 2);
+  assert.equal(scheduled.entries.find(x => x.scheduled)?.forecast?.id, plans[0].id);
+  assert.deepEqual(step(scheduled.entries, []).entries.sort((a,b) => a.date.localeCompare(b.date)), plans);
+  assert.equal(step(plans, [{ ...movement, value: -7000 }]).entries.length, 3);
+  assert.equal(step(plans, [{ ...movement, date: "2027-01-01" }]).entries.length, 3);
+  const auto = { ...plans[0], status: "Automático" as const, exactValue: false };
+  assert.equal(step([auto], [{ ...movement, value: -7000 }]).entries.length, 1);
+});

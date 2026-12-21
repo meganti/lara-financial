@@ -65,6 +65,8 @@ export type Entry = {
   original?: Movement;
   expected?: number;
   variableRule?: string;
+  matchDays?: number;
+  exactValue?: boolean;
   forecast?: Entry;
 };
 export type Account = {
@@ -443,7 +445,7 @@ export function connect(s: State, b: Stage, today: string) {
             e.forecast.account === name &&
             e.forecast.variableRule === e.variableRule &&
             e.forecast.rule === e.rule &&
-            e.forecast.status === "Previsto" &&
+            ["Previsto", "Manual", "Automático"].includes(e.forecast.status) &&
             !e.forecast.ref &&
             !e.forecast.scheduled
               ? [e.forecast]

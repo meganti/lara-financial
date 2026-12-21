@@ -33,6 +33,7 @@ export function classify(
   // Repeated equal guides are matched by group, never assigned individually.
   const counts = new Map<string, number>();
   function match(e: Entry) {
+    if (e.rule && !e.ref && !e.scheduled) return;
     const n = norm(e.original?.name || e.name);
     const a = s.accounts.find((a) => a.name === e.account);
     if (!a?.external || a.currency !== "BRL" || e.manualCategory) return;
@@ -48,27 +49,30 @@ export function classify(
   const decisions = s.entries.map(match);
   for (const r of decisions)
     if (r) counts.set(r.code, (counts.get(r.code) || 0) + 1);
-  // Only an explicitly configured, unique monthly forecast can be settled.
+  // Require a unique plan and a unique bank record in the same period.
   const settled = new Map<Entry, Entry>();
+  const ambiguous = new Set<Entry>();
   for (const plan of s.entries) {
     if (
       !plan.variableRule ||
-      !["Manual", "Previsto"].includes(plan.status) ||
+      !["Manual", "Previsto", "Automático"].includes(plan.status) ||
       plan.ref ||
       plan.manualCategory
     )
       continue;
-    const sameMonth = (x: Entry) =>
+    const inPeriod = (x: Entry) =>
       x.account === plan.account &&
-      x.date.slice(0, 7) === plan.date.slice(0, 7) &&
+      (plan.matchDays == null
+        ? x.date.slice(0, 7) === plan.date.slice(0, 7)
+        : Math.abs(Date.parse(x.date) - Date.parse(plan.date)) <=
+          Math.min(14, plan.matchDays) * 86400000) &&
       Math.sign(x.value) === Math.sign(plan.value);
     const candidates = s.entries.filter(
       (x, i) =>
-        sameMonth(x) &&
+        inPeriod(x) &&
+        (!plan.exactValue || x.value === plan.value) &&
         ((x.status === "Efetivado" && !!x.ref) ||
-          (plan.status === "Previsto" &&
-            x.status === "Agendado" &&
-            x.scheduled)) &&
+          (x.status === "Agendado" && x.scheduled)) &&
         decisions[i]?.code === plan.variableRule &&
         !decisions[i]?.review,
     );
@@ -76,11 +80,15 @@ export function classify(
       candidates.length === 1 &&
       !candidates[0].rule &&
       s.entries.filter(
-        (x) => sameMonth(x) && x.variableRule === plan.variableRule,
+        (x) => inPeriod(x) && x.variableRule === plan.variableRule,
       ).length === 1
-    )
-      settled.set(candidates[0], plan);
+    ) {
+      const candidate = candidates[0];
+      if (settled.has(candidate)) ambiguous.add(candidate);
+      settled.set(candidate, plan);
+    }
   }
+  for (const candidate of ambiguous) settled.delete(candidate);
   const consumed = new Set(settled.values());
   const entries = s.entries
     .map((e, i) => {
